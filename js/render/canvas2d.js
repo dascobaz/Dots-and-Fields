@@ -1,29 +1,32 @@
 // Canvas 2D renderer for the Classic look.
 //
-// Two layers, as in the original:
+// Three layers:
 //  - paint: an offscreen canvas that is never cleared. Fields, cores and
-//    lines accumulate on it forever.
+//    (in "baked" mode) lines accumulate on it forever.
 //  - visible: the on-screen canvas, filled with the background once. After
 //    every tick the whole paint layer is stamped onto it again. Stamping
 //    translucent paint over itself again and again is what makes the colours
 //    saturate so quickly ("double accumulation"), so it is kept on purpose.
+//  - overlay: an on-screen canvas above the painting, cleared every frame.
+//    It shows lines in "overlay" mode, the selection and the aim arrow,
+//    none of which become part of the painting.
 //
-// Fixes compared with the original:
-//  - Resizing the window keeps the painting and the background instead of
-//    wiping both to a transparent (white-looking) page.
-//  - Draws at the screen's pixel density, so it is sharp on Retina and iPad.
+// Also: resizing keeps the painting, and drawing uses the screen's pixel
+// density so it stays sharp on Retina screens and iPads.
 
 export class Canvas2DRenderer {
-  constructor(canvas, { backgroundColor, lineColor, pixelRatio }) {
+  constructor(canvas, overlay, settings, { pixelRatio }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.overlay = overlay;
+    this.octx = overlay.getContext('2d');
     this.paint = document.createElement('canvas');
     this.pctx = this.paint.getContext('2d');
-    this.backgroundColor = backgroundColor;
-    this.lineColor = lineColor;
+    this.settings = settings;
     this.pixelRatio = pixelRatio;
     this.width = 0;
     this.height = 0;
+    this.overlayLines = []; // flat x1,y1,x2,y2 list from the latest tick
   }
 
   // Size in CSS pixels. Keeps whatever has been painted so far.
@@ -39,22 +42,24 @@ export class Canvas2DRenderer {
 
     this.width = width;
     this.height = height;
-    for (const c of [this.canvas, this.paint]) {
+    for (const c of [this.canvas, this.paint, this.overlay]) {
       c.width = Math.round(width * dpr);
       c.height = Math.round(height * dpr);
     }
-    this.canvas.style.width = width + 'px';
-    this.canvas.style.height = height + 'px';
+    for (const c of [this.canvas, this.overlay]) {
+      c.style.width = width + 'px';
+      c.style.height = height + 'px';
+    }
 
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.fillStyle = this.backgroundColor;
+    this.ctx.fillStyle = this.settings.backgroundColor;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     if (oldVisible) this.ctx.drawImage(oldVisible, 0, 0);
     if (oldPaint) this.pctx.drawImage(oldPaint, 0, 0);
 
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.pctx.strokeStyle = this.lineColor;
+    this.octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.pctx.lineWidth = 1;
   }
 
@@ -66,12 +71,20 @@ export class Canvas2DRenderer {
     this.pctx.restore();
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.fillStyle = this.backgroundColor;
+    this.ctx.fillStyle = this.settings.backgroundColor;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     this.ctx.restore();
+    this.overlayLines.length = 0;
   }
 
-  // Painter interface used by the simulation.
+  // ---- Painter interface used by the simulation ----
+
+  beginTick() {
+    this.overlayLines.length = 0;
+    const s = this.settings;
+    this.pctx.strokeStyle = s.lineOpacity >= 1 ? s.lineColor : withAlpha(s.lineColor, s.lineOpacity);
+  }
+
   field(x, y, r, color) {
     this.disk(x, y, r, color);
   }
@@ -81,6 +94,12 @@ export class Canvas2DRenderer {
   }
 
   line(x1, y1, x2, y2) {
+    const s = this.settings;
+    if (!s.showLines) return;
+    if (s.lineMode === 'overlay') {
+      this.overlayLines.push(x1, y1, x2, y2);
+      return;
+    }
     const c = this.pctx;
     c.beginPath();
     c.moveTo(x1, y1);
@@ -105,9 +124,92 @@ export class Canvas2DRenderer {
     this.ctx.restore();
   }
 
+  // ---- Overlay (redrawn every animation frame) ----
+
+  drawOverlay({ selected, aim }) {
+    const c = this.octx;
+    const s = this.settings;
+    c.clearRect(0, 0, this.width, this.height);
+
+    const lines = this.overlayLines;
+    if (s.showLines && s.lineMode === 'overlay' && lines.length) {
+      c.strokeStyle = withAlpha(s.lineColor, s.lineOpacity);
+      c.lineWidth = 1;
+      c.beginPath();
+      for (let i = 0; i < lines.length; i += 4) {
+        c.moveTo(lines[i], lines[i + 1]);
+        c.lineTo(lines[i + 2], lines[i + 3]);
+      }
+      c.stroke();
+    }
+
+    if (selected && selected.held) {
+      // Being dragged: shown here instead of in the painting.
+      c.strokeStyle = 'rgba(255,255,255,0.35)';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.arc(selected.x, selected.y, selected.fieldRadius, 0, 2 * Math.PI);
+      c.stroke();
+      c.fillStyle = selected.coreColor;
+      c.beginPath();
+      c.arc(selected.x, selected.y, selected.coreRadius, 0, 2 * Math.PI);
+      c.fill();
+    }
+
+    if (selected) {
+      const r = Math.max(selected.coreRadius, 4) + 6;
+      c.strokeStyle = 'rgba(255,255,255,0.9)';
+      c.lineWidth = 1.5;
+      c.setLineDash([4, 4]);
+      c.beginPath();
+      c.arc(selected.x, selected.y, r, 0, 2 * Math.PI);
+      c.stroke();
+      c.setLineDash([]);
+      if (!aim && (selected.vx || selected.vy)) {
+        arrow(c, selected.x, selected.y, selected.x + selected.vx * AIM_SCALE, selected.y + selected.vy * AIM_SCALE, 'rgba(255,255,255,0.6)');
+      }
+    }
+
+    if (aim) {
+      arrow(c, aim.x0, aim.y0, aim.x1, aim.y1, 'rgba(255,220,120,0.95)');
+    }
+  }
+
   snapshotURL() {
     return this.canvas.toDataURL('image/png');
   }
+}
+
+// Pixels of arrow per px-per-tick of velocity (shared with input.js).
+export const AIM_SCALE = 40;
+
+function arrow(c, x0, y0, x1, y1, color) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  if (len < 2) return;
+  const ux = dx / len;
+  const uy = dy / len;
+  c.strokeStyle = color;
+  c.fillStyle = color;
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(x0, y0);
+  c.lineTo(x1 - ux * 8, y1 - uy * 8);
+  c.stroke();
+  c.beginPath();
+  c.moveTo(x1, y1);
+  c.lineTo(x1 - ux * 10 - uy * 5, y1 - uy * 10 + ux * 5);
+  c.lineTo(x1 - ux * 10 + uy * 5, y1 - uy * 10 - ux * 5);
+  c.closePath();
+  c.fill();
+}
+
+function withAlpha(hex, alpha) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
 function copyCanvas(src) {

@@ -20,24 +20,37 @@
 //
 // The painter receives draw calls in exactly the original order, so the
 // simulation never touches the canvas itself.
+//
+// Each part can be paused separately (settings.paused): field growth,
+// ageing, interactions (reach checks and lines), attraction, movement and
+// jitter. A particle being dragged by the user (p.held) doesn't move itself.
 
 const OFFSCREEN_MARGIN = 1; // remove live particles more than 1 screen away
 
 export function classicTick(world, painter) {
   const s = world.settings;
+  const paused = s.paused;
   const random = world.random;
   const list = world.particles;
-  const speed = s.fieldSpeed;
+  const growth = paused.fields ? 0 : s.fieldSpeed;
+  const pull = s.fieldSpeed * s.attractionStrength;
+  const checkReach = !paused.interactions;
+  const attract = !paused.attraction;
+
+  painter.beginTick?.();
 
   for (let i = list.length - 1; i >= 0; --i) {
     const p = list[i];
 
-    painter.field(p.x, p.y, p.fieldRadius, p.fieldColor);
-    painter.core(p.x, p.y, p.coreRadius, p.coreColor);
+    if (!p.held) {
+      // A particle being dragged isn't painted, so arranging leaves no smear.
+      painter.field(p.x, p.y, p.fieldRadius, p.fieldColor);
+      painter.core(p.x, p.y, p.coreRadius, p.coreColor);
+    }
 
-    p.fieldRadius += speed;
+    p.fieldRadius += growth;
 
-    if (p.alive) {
+    if (p.alive && checkReach) {
       for (let j = 0; j < i; j++) {
         const q = list[j];
         if (!q.alive) continue;
@@ -45,8 +58,10 @@ export function classicTick(world, painter) {
         const dy = q.y - p.y;
         const r = Math.sqrt(dx * dx + dy * dy);
         if (r <= p.fieldRadius) {
-          const grav = (p.mass * q.mass) / (r * r);
-          moveTowards(p, q, speed / grav);
+          if (attract) {
+            const grav = (p.mass * q.mass) / (r * r);
+            moveTowards(p, q, pull / grav);
+          }
           painter.line(p.x, p.y, q.x, q.y);
         }
       }
@@ -58,16 +73,16 @@ export function classicTick(world, painter) {
       const signY = random() < 0.5 ? -1 : 1;
       const jx = random() * s.jitter * signX;
       const jy = random() * s.jitter * signY;
-      if (p.alive) {
+      if (p.alive && !paused.jitter && !p.held) {
         p.x += jx;
         p.y += jy;
       }
-    } else {
+    } else if (!paused.movement && !p.held) {
       p.x += p.vx;
       p.y += p.vy;
     }
 
-    p.lifespan -= s.ageRate;
+    if (!paused.ageing) p.lifespan -= s.ageRate;
 
     if (p.alive && p.lifespan <= 0) {
       // The nucleus vanishes and its field restarts as a spreading void.
@@ -92,11 +107,16 @@ export function classicTick(world, painter) {
 // deepening; this keeps that.
 export function classicPaintFrozen(world, painter) {
   const list = world.particles;
+  const checkReach = !world.settings.paused.interactions;
+  painter.beginTick?.();
   for (let i = list.length - 1; i >= 0; --i) {
     const p = list[i];
-    painter.field(p.x, p.y, p.fieldRadius, p.fieldColor);
-    painter.core(p.x, p.y, p.coreRadius, p.coreColor);
-    if (!p.alive) continue;
+    if (!p.held) {
+      // A particle being dragged isn't painted, so arranging leaves no smear.
+      painter.field(p.x, p.y, p.fieldRadius, p.fieldColor);
+      painter.core(p.x, p.y, p.coreRadius, p.coreColor);
+    }
+    if (!p.alive || !checkReach) continue;
     for (let j = 0; j < i; j++) {
       const q = list[j];
       if (!q.alive) continue;

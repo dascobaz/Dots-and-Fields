@@ -6,9 +6,10 @@ field reaches a newer particle, the two are pulled together. The canvas is
 never cleared, so overlapping translucent fields and moving particles build up
 into a painting.
 
-This branch is **Phase 0** of the upgrade plan: the original code rebuilt as
-small JavaScript modules, with its look reproduced exactly ("Classic" mode)
-and its bugs fixed. New features come in later phases.
+The original code is rebuilt as small JavaScript modules, with its look
+reproduced exactly ("Classic" mode) and its bugs fixed (Phase 0), plus a
+control panel, separate pause switches and editing tools (Phase 1). With the
+default settings the picture is still pixel-identical to the original.
 
 ## Run it
 
@@ -25,15 +26,33 @@ GitHub Pages can host it as is (Settings → Pages → deploy from this branch).
 
 ## Controls
 
+Press **P** (or the Controls button) for the panel. Everything in it also has
+a keyboard shortcut.
+
 | Key | Action |
 | --- | --- |
-| Click | Place a particle |
-| Space | Pause / resume time |
-| ← / → | Pause / resume (as in the original) |
+| Click | Place a particle (Place tool) |
+| 1 / 2 / 3 | Tools: Place, Move (drag a particle), Aim (drag from a particle to set its velocity) |
+| Space | Pause / resume time (← / → also pause and resume) |
+| [ / ] | Slower / faster time (0.1× to 8×) |
+| F A I G M J | Pause or resume one part: Field growth, Ageing, Interactions, Attraction (gravity), Movement, random Jitter |
+| L | Show / hide attraction lines |
 | ↑ / ↓ | Random mode on/off: random size, lifespan and mass, plus jitter |
+| Delete | Delete the selected particle |
+| Esc | Deselect |
 | S | Save a PNG of the canvas |
 | C | Clear |
-| H | Show / hide help |
+| P | Show / hide the control panel |
+| H | Show / hide the hint |
+
+The panel also has field speed, attraction strength, line style (painted
+into the picture, or drawn on top only), line opacity and colour, and number
+fields to edit the selected particle's mass, size, remaining life and
+velocity.
+
+A typical setup: pause time, place particles, arrange them with Move, give
+some a push with Aim, untick the parts you want held back, then resume time
+and tick parts back on one at a time.
 
 URL options: `?seed=123` replays the same random choices for the same clicks.
 
@@ -42,13 +61,15 @@ URL options: `?seed=123` replays the same random choices for the same clicks.
 ```
 index.html            page
 css/style.css
-js/main.js            boot, fixed-time-step loop, input
+js/main.js            boot, fixed-time-step loop, keyboard
+js/input.js           pointer input: place, move, aim
+js/ui/panel.js        the control panel
 js/config.js          default settings (the original's values)
 js/rng.js             seeded random numbers
 js/colors.js          the "nice random colours" generator
 js/sim/world.js       particles; no drawing, no DOM
 js/sim/classic.js     the Classic rules, step for step as the original
-js/render/canvas2d.js the two-layer canvas painter
+js/render/canvas2d.js painting, visible and overlay canvases
 legacy/original.html  the original file, kept for comparison
 tools/compare.mjs     pixel comparison of original vs new
 ```
@@ -93,5 +114,5 @@ npm i -D playwright   # once
 node tools/compare.mjs
 ```
 
-On the Phase 0 branch the two canvases are pixel-identical (0 of 1,024,000
+With default settings the two canvases are pixel-identical (0 of 1,024,000
 pixels differ).
