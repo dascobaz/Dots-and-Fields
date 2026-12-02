@@ -55,4 +55,31 @@ export class World {
   clear() {
     this.particles.length = 0;
   }
+
+  remove(p) {
+    const i = this.particles.indexOf(p);
+    if (i >= 0) this.particles.splice(i, 1);
+  }
+
+  has(p) {
+    return p != null && this.particles.includes(p);
+  }
+
+  // The particle whose nucleus is nearest to (x, y), within reach px of its
+  // edge. Live particles win over dead ones.
+  particleAt(x, y, reach = 8) {
+    let best = null;
+    let bestScore = Infinity;
+    for (const p of this.particles) {
+      const d = Math.hypot(p.x - x, p.y - y);
+      const limit = Math.max(p.coreRadius, 4) + reach;
+      if (d > limit) continue;
+      const score = d + (p.alive ? 0 : 1000);
+      if (score < bestScore) {
+        best = p;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
 }

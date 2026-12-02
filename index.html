@@ -8,16 +8,16 @@
   </head>
   <body>
     <canvas id="canvas"></canvas>
+    <canvas id="overlay" aria-hidden="true"></canvas>
 
-    <div id="hint" class="overlay">
+    <aside id="panel" aria-label="Controls"></aside>
+
+    <div id="hint" class="overlay-text">
       <strong>Click</strong> to place a particle.
-      <span><kbd>Space</kbd> pause</span>
-      <span><kbd>&uarr;</kbd>/<kbd>&darr;</kbd> random</span>
-      <span><kbd>S</kbd> save image</span>
-      <span><kbd>C</kbd> clear</span>
-      <span><kbd>H</kbd> help</span>
+      <span><kbd>Space</kbd> pause time</span>
+      <span><kbd>P</kbd> controls</span>
+      <span><kbd>H</kbd> hide this</span>
     </div>
-    <div id="status" class="overlay hidden"></div>
 
     <script type="module" src="js/main.js"></script>
   </body>
