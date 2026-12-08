@@ -8,8 +8,9 @@ into a painting.
 
 The original code is rebuilt as small JavaScript modules, with its look
 reproduced exactly ("Classic" mode) and its bugs fixed (Phase 0), plus a
-control panel, separate pause switches and editing tools (Phase 1). With the
-default settings the picture is still pixel-identical to the original.
+control panel, separate pause switches and editing tools (Phase 1), and
+particle and field options (Phase 2). With the default settings the picture
+is still pixel-identical to the original.
 
 ## Run it
 
@@ -35,9 +36,9 @@ a keyboard shortcut.
 | 1 / 2 / 3 | Tools: Place, Move (drag a particle), Aim (drag from a particle to set its velocity) |
 | Space | Pause / resume time (← / → also pause and resume) |
 | [ / ] | Slower / faster time (0.1× to 8×) |
-| F A I G M J | Pause or resume one part: Field growth, Ageing, Interactions, Attraction (gravity), Movement, random Jitter |
+| F A I G M J | Pause or resume one part: Field growth, Ageing, Interactions, Attraction (gravity), Movement, random motion (J) |
 | L | Show / hide attraction lines |
-| ↑ / ↓ | Random mode on/off: random size, lifespan and mass, plus jitter |
+| ↑ / ↓ | Random everything on/off: random size, mass and lifespan, plus random motion |
 | Delete | Delete the selected particle |
 | Esc | Deselect |
 | S | Save a PNG of the canvas |
@@ -45,10 +46,22 @@ a keyboard shortcut.
 | P | Show / hide the control panel |
 | H | Show / hide the hint |
 
-The panel also has field speed, attraction strength, line style (painted
-into the picture, or drawn on top only), line opacity and colour, and number
-fields to edit the selected particle's mass, size, remaining life and
-velocity.
+The panel's sections:
+
+- **New particles**: size, mass and lifespan, each a fixed value or a random
+  range, plus a "Random everything" switch (the original's random mode).
+- **Field colours**: palettes (Classic, Rainbow, Pastel, Warm, Cool, Neon,
+  By mass, One colour) and field opacity.
+- **Fields and attraction**: field speed, attraction strength, and when
+  attraction starts: the older field reaches the newer nucleus (original),
+  the fields touch, both fields reach, or instantly.
+- **Voids**: show/hide, colour, strength, how far they spread, and "gravity
+  lingers until the void arrives", where a dead particle keeps pulling until
+  its void front reaches you.
+- **Random motion**: Classic jitter (original), Brownian, Wandering, Flow
+  field or Lévy flight, with an amount slider.
+- **Attraction lines**: show/hide, painted in or on top only, opacity, colour.
+- **Selected particle**: edit mass, nucleus size, remaining life and velocity.
 
 A typical setup: pause time, place particles, arrange them with Move, give
 some a push with Aim, untick the parts you want held back, then resume time
@@ -66,9 +79,10 @@ js/input.js           pointer input: place, move, aim
 js/ui/panel.js        the control panel
 js/config.js          default settings (the original's values)
 js/rng.js             seeded random numbers
-js/colors.js          the "nice random colours" generator
+js/colors.js          colour palettes, including the original "nice random colours"
 js/sim/world.js       particles; no drawing, no DOM
-js/sim/classic.js     the Classic rules, step for step as the original
+js/sim/classic.js     the Classic rules, step for step as the original, plus options
+js/sim/motion.js      random motion models
 js/render/canvas2d.js painting, visible and overlay canvases
 legacy/original.html  the original file, kept for comparison
 tools/compare.mjs     pixel comparison of original vs new

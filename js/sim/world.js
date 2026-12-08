@@ -7,7 +7,7 @@
 // Particles are stored newest first, like the original (which used unshift),
 // because the Classic rules depend on that order.
 
-import { generateColor } from '../colors.js';
+import { paletteColor } from '../colors.js';
 
 export class World {
   constructor({ width, height, settings, random }) {
@@ -24,16 +24,21 @@ export class World {
     this.height = height;
   }
 
-  // Place a particle. Random draws happen in the same order as the original
-  // click handler: colour first, then size, lifespan and mass (always drawn,
-  // even when not used).
+  // Place a particle using the brush settings.
+  //
+  // Random draws happen in the same order as the original click handler:
+  // the colour first, then size, lifespan and mass. All three are always
+  // drawn, even when not used, so the Classic picture stays reproducible.
   addParticle(x, y) {
     const s = this.settings;
+    const b = s.brush;
     const random = this.random;
-    const fieldColor = generateColor(random, s.fieldAlpha);
-    const randRadius = s.coreRadius * random();
-    const randLifespan = Math.floor(s.maxAge * random());
-    const randMass = s.coreMass * random();
+    const colorFirst = s.palette !== 'byMass';
+    const early = colorFirst ? paletteColor(s, random, null) : null;
+    const u1 = random();
+    const u2 = random();
+    const u3 = random();
+    const pick = (prop, u) => (prop.random ? prop.min + (prop.max - prop.min) * u : prop.value);
 
     const p = {
       x,
@@ -41,13 +46,14 @@ export class World {
       vx: 0,
       vy: 0,
       fieldRadius: s.fieldStartRadius,
-      fieldColor,
-      coreRadius: s.randomize ? randRadius : s.coreRadius,
+      fieldColor: early,
+      coreRadius: Math.max(0, pick(b.size, u1)),
       coreColor: s.coreColor,
-      lifespan: s.randomize ? randLifespan : s.maxAge,
-      mass: s.randomize ? randMass : s.coreMass,
+      lifespan: b.life.random ? Math.floor(pick(b.life, u2)) : b.life.value,
+      mass: Math.max(0, pick(b.mass, u3)),
       alive: true,
     };
+    if (!colorFirst) p.fieldColor = paletteColor(s, random, p);
     this.particles.unshift(p);
     return p;
   }

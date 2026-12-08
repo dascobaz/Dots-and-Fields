@@ -1,5 +1,10 @@
 // The control panel. Plain DOM, built once; sync() refreshes it from the
 // settings and app state after anything changes (keys, clicks, selection).
+// Sections fold open and closed; which ones are open is remembered.
+
+import { PALETTES } from '../colors.js';
+import { MOTION_MODELS, MOTION_HELP } from '../sim/motion.js';
+import { isRandomAll } from '../config.js';
 
 const TIME_SCALES = [0.1, 0.25, 0.5, 1, 2, 4, 8];
 
@@ -9,7 +14,7 @@ const PAUSES = [
   ['interactions', 'Interactions', 'I'],
   ['attraction', 'Attraction', 'G'],
   ['movement', 'Movement', 'M'],
-  ['jitter', 'Random jitter', 'J'],
+  ['jitter', 'Random motion', 'J'],
 ];
 
 const PAUSE_HELP = {
@@ -18,14 +23,37 @@ const PAUSE_HELP = {
   interactions: 'Particles check whether fields reach each other (lines and attraction)',
   attraction: 'Particles inside a field are pulled together',
   movement: 'Particles move by their velocity',
-  jitter: 'Random-mode particles jump around',
+  jitter: 'Random motion is applied (when it is switched on)',
 };
+
+const TRIGGERS = [
+  ['nucleus', 'Field reaches nucleus'],
+  ['touch', 'Fields touch'],
+  ['both', 'Both fields reach'],
+  ['instant', 'Instantly'],
+];
+
+const TRIGGER_HELP =
+  'Field reaches nucleus: the older field reaches the newer particle (original). ' +
+  'Fields touch: as soon as the two fields overlap. ' +
+  'Both fields reach: each field has reached the other particle. ' +
+  'Instantly: everything attracts from the start.';
 
 const TOOLS = [
   ['place', 'Place', '1', 'Click to place a particle'],
   ['move', 'Move', '2', 'Drag a particle to move it; click to select'],
   ['aim', 'Aim', '3', 'Drag from a particle to set its velocity'],
 ];
+
+const BRUSH_PROPS = [
+  ['size', 'Size', 0, 40, 0.5, (v) => `${+v.toFixed(1)} px`],
+  ['mass', 'Mass', 1, 500, 1, (v) => `${Math.round(v)}`],
+  // Lifespan is stored in ticks but shown in seconds (60 ticks per second).
+  ['life', 'Lifespan', 2, 160, 1, (v) => `${Math.round(v)} s`, 60],
+];
+
+const OPEN_KEY = 'dots-and-fields.openSections';
+const DEFAULT_OPEN = ['time', 'parts', 'brush'];
 
 export class Panel {
   constructor(root, { settings, state, world, actions }) {
@@ -35,16 +63,30 @@ export class Panel {
     this.world = world;
     this.actions = actions;
     this.inputs = {};
+    this.openSections = loadOpen();
     this.build();
     this.sync();
   }
 
+  section(id, title, note) {
+    const d = h('details', { class: 'section' });
+    d.open = this.openSections.has(id);
+    d.appendChild(h('summary', {}, title));
+    d.addEventListener('toggle', () => {
+      if (d.open) this.openSections.add(id);
+      else this.openSections.delete(id);
+      saveOpen(this.openSections);
+    });
+    if (note) d.appendChild(h('p', { class: 'note' }, note));
+    this.root.appendChild(d);
+    return d;
+  }
+
   build() {
-    const s = this.settings;
     const el = this.root;
+    const s = () => this.settings; // settings objects can be replaced by Reset
     el.innerHTML = '';
 
-    // Collapsed / open toggle
     this.toggleBtn = h('button', { class: 'panel-toggle', title: 'Show or hide controls (P)' }, 'Controls');
     this.toggleBtn.addEventListener('click', () => this.actions.togglePanel());
     document.body.appendChild(this.toggleBtn);
@@ -55,61 +97,16 @@ export class Panel {
     header.appendChild(close);
     el.appendChild(header);
 
-    // ---- Time
-    const time = section('Time');
+    // ---- Time (always visible)
     this.playBtn = h('button', { class: 'play', title: 'Pause or resume time (Space)' });
     this.playBtn.addEventListener('click', () => this.actions.togglePause());
-    time.appendChild(this.playBtn);
-    const scaleIndex = TIME_SCALES.indexOf(1);
-    const timeRange = slider('Time speed', 0, TIME_SCALES.length - 1, 1, scaleIndex, (v) => {
-      s.timeScale = TIME_SCALES[v];
+    el.appendChild(this.playBtn);
+    this.inputs.timeScale = slider('Time speed', 0, TIME_SCALES.length - 1, 1, TIME_SCALES.indexOf(1), (v) => {
+      s().timeScale = TIME_SCALES[v];
     }, (v) => `${TIME_SCALES[v]}×`);
-    this.inputs.timeScale = timeRange;
-    time.appendChild(timeRange.row);
-    el.appendChild(time);
-
-    // ---- Running parts
-    const parts = section('Running parts', 'Untick to pause just that part. Place particles, then tick parts back on to see what happens.');
-    for (const [key, label, k] of PAUSES) {
-      const box = checkbox(`${label}`, !s.paused[key], (on) => {
-        s.paused[key] = !on;
-      }, k, PAUSE_HELP[key]);
-      this.inputs['pause_' + key] = box;
-      parts.appendChild(box.row);
-    }
-    el.appendChild(parts);
-
-    // ---- Speeds
-    const speeds = section('Speeds');
-    this.inputs.fieldSpeed = slider('Field speed', 0, 5, 0.1, s.fieldSpeed, (v) => (s.fieldSpeed = v), (v) => `${v.toFixed(1)} px`);
-    this.inputs.attractionStrength = slider('Attraction', 0, 5, 0.1, s.attractionStrength, (v) => (s.attractionStrength = v), (v) => `${v.toFixed(1)}×`);
-    speeds.appendChild(this.inputs.fieldSpeed.row);
-    speeds.appendChild(this.inputs.attractionStrength.row);
-    el.appendChild(speeds);
-
-    // ---- Lines
-    const lines = section('Attraction lines');
-    this.inputs.showLines = checkbox('Show lines', s.showLines, (on) => (s.showLines = on), 'L');
-    lines.appendChild(this.inputs.showLines.row);
-    this.inputs.lineMode = select('Style', [
-      ['baked', 'Painted in'],
-      ['overlay', 'On top only'],
-    ], s.lineMode, (v) => (s.lineMode = v), 'Painted-in lines stay in the picture; on-top lines show only the current pulls');
-    lines.appendChild(this.inputs.lineMode.row);
-    this.inputs.lineOpacity = slider('Opacity', 0.05, 1, 0.05, s.lineOpacity, (v) => (s.lineOpacity = v), (v) => `${Math.round(v * 100)}%`);
-    lines.appendChild(this.inputs.lineOpacity.row);
-    this.inputs.lineColor = colorInput('Colour', s.lineColor, (v) => (s.lineColor = v));
-    lines.appendChild(this.inputs.lineColor.row);
-    el.appendChild(lines);
-
-    // ---- New particles
-    const brush = section('New particles');
-    this.inputs.randomize = checkbox('Random size, life and mass, plus jitter', s.randomize, (on) => (s.randomize = on), '↑↓');
-    brush.appendChild(this.inputs.randomize.row);
-    el.appendChild(brush);
+    el.appendChild(this.inputs.timeScale.row);
 
     // ---- Tools
-    const tools = section('Tool');
     const group = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Tool' });
     this.toolButtons = {};
     for (const [key, label, k, help] of TOOLS) {
@@ -118,11 +115,10 @@ export class Panel {
       this.toolButtons[key] = b;
       group.appendChild(b);
     }
-    tools.appendChild(group);
-    el.appendChild(tools);
+    el.appendChild(group);
 
-    // ---- Selected particle
-    this.selSection = section('Selected particle');
+    // ---- Selected particle (only while one is selected)
+    this.selSection = h('section', { class: 'selected' }, h('h3', {}, 'Selected particle'));
     this.selFields = {};
     const fields = [
       ['mass', 'Mass', 1],
@@ -157,9 +153,86 @@ export class Panel {
     this.selSection.appendChild(selButtons);
     el.appendChild(this.selSection);
 
-    // ---- Actions
-    const actions = section('Picture');
-    const actionButtons = h('div', { class: 'buttons' });
+    // ---- Running parts
+    const parts = this.section('parts', 'Running parts', 'Untick to pause just that part. Place particles, then tick parts back on to see what happens.');
+    for (const [key, label, k] of PAUSES) {
+      const box = checkbox(label, !s().paused[key], (on) => {
+        s().paused[key] = !on;
+      }, k, PAUSE_HELP[key]);
+      this.inputs['pause_' + key] = box;
+      parts.appendChild(box.row);
+    }
+
+    // ---- New particles (the brush)
+    const brush = this.section('brush', 'New particles', 'Set each property, or tick Random to pick it from a range for every new particle.');
+    this.randomAllBtn = h('button', { class: 'wide', title: 'Random size, mass and lifespan, plus random motion (↑ / ↓)' });
+    this.randomAllBtn.addEventListener('click', () => this.actions.toggleRandomAll());
+    brush.appendChild(this.randomAllBtn);
+    this.brushRows = {};
+    for (const [key, label, min, max, step, fmt, scale = 1] of BRUSH_PROPS) {
+      const row = rangeProperty(label, min, max, step, fmt, scale, () => s().brush[key], () => this.sync());
+      this.brushRows[key] = row;
+      brush.appendChild(row.el);
+    }
+
+    // ---- Colours
+    const colors = this.section('colors', 'Field colours');
+    this.inputs.palette = select('Palette', PALETTES, s().palette, (v) => {
+      s().palette = v;
+      this.sync();
+    }, 'Colours for new particles. Existing fields keep theirs.');
+    colors.appendChild(this.inputs.palette.row);
+    this.inputs.fixedColor = colorInput('Colour', s().fixedColor, (v) => (s().fixedColor = v));
+    colors.appendChild(this.inputs.fixedColor.row);
+    this.inputs.fieldAlpha = slider('Opacity', 0.01, 0.5, 0.01, s().fieldAlpha, (v) => (s().fieldAlpha = v), (v) => `${Math.round(v * 100)}%`);
+    this.inputs.fieldAlpha.row.title = 'How strongly each field paints per step (new particles)';
+    colors.appendChild(this.inputs.fieldAlpha.row);
+
+    // ---- Fields and attraction
+    const fieldsSec = this.section('fields', 'Fields and attraction');
+    this.inputs.fieldSpeed = slider('Field speed', 0, 5, 0.1, s().fieldSpeed, (v) => (s().fieldSpeed = v), (v) => `${v.toFixed(1)} px`);
+    this.inputs.attractionStrength = slider('Attraction', 0, 5, 0.1, s().attractionStrength, (v) => (s().attractionStrength = v), (v) => `${v.toFixed(1)}×`);
+    this.inputs.trigger = select('Attract when', TRIGGERS, s().trigger, (v) => (s().trigger = v), TRIGGER_HELP);
+    fieldsSec.append(this.inputs.fieldSpeed.row, this.inputs.attractionStrength.row, this.inputs.trigger.row);
+
+    // ---- Voids
+    const voids = this.section('voids', 'Voids', 'When a particle dies, its field restarts as a spreading void.');
+    this.inputs.voidShow = checkbox('Show voids', s().voids.show, (on) => (s().voids.show = on));
+    this.inputs.voidColor = colorInput('Colour', s().voids.color, (v) => (s().voids.color = v));
+    this.inputs.voidStrength = slider('Strength', 0.01, 0.6, 0.01, s().voids.strength, (v) => (s().voids.strength = v), (v) => `${Math.round(v * 100)}%`);
+    this.inputs.voidReach = slider('Reach', 0.1, 1.5, 0.05, s().voids.reach, (v) => (s().voids.reach = v), (v) => `${Math.round(v * 100)}%`);
+    this.inputs.voidReach.row.title = 'How far a void spreads before it fades, as a share of the screen width';
+    this.inputs.delayedPull = checkbox('Gravity lingers until the void arrives', s().voids.delayedPull, (on) => (s().voids.delayedPull = on), null,
+      'Off: a dead particle stops pulling everywhere at once (original). On: others keep feeling it until its void front reaches them.');
+    voids.append(this.inputs.voidShow.row, this.inputs.voidColor.row, this.inputs.voidStrength.row, this.inputs.voidReach.row, this.inputs.delayedPull.row);
+
+    // ---- Random motion
+    const motion = this.section('motion', 'Random motion');
+    this.inputs.motionOn = checkbox('Random motion on', s().motion.on, (on) => {
+      s().motion.on = on;
+      this.sync();
+    });
+    this.inputs.motionModel = select('Kind', MOTION_MODELS, s().motion.model, (v) => {
+      s().motion.model = v;
+      this.sync();
+    });
+    this.inputs.motionAmount = slider('Amount', 0, 30, 0.5, s().motion.amount, (v) => (s().motion.amount = v), (v) => `${v.toFixed(1)}`);
+    this.motionNote = h('p', { class: 'note' });
+    motion.append(this.inputs.motionOn.row, this.inputs.motionModel.row, this.inputs.motionAmount.row, this.motionNote);
+
+    // ---- Lines
+    const lines = this.section('lines', 'Attraction lines');
+    this.inputs.showLines = checkbox('Show lines', s().showLines, (on) => (s().showLines = on), 'L');
+    this.inputs.lineMode = select('Style', [
+      ['baked', 'Painted in'],
+      ['overlay', 'On top only'],
+    ], s().lineMode, (v) => (s().lineMode = v), 'Painted-in lines stay in the picture; on-top lines show only the current pulls');
+    this.inputs.lineOpacity = slider('Opacity', 0.05, 1, 0.05, s().lineOpacity, (v) => (s().lineOpacity = v), (v) => `${Math.round(v * 100)}%`);
+    this.inputs.lineColor = colorInput('Colour', s().lineColor, (v) => (s().lineColor = v));
+    lines.append(this.inputs.showLines.row, this.inputs.lineMode.row, this.inputs.lineOpacity.row, this.inputs.lineColor.row);
+
+    // ---- Picture
+    const actionButtons = h('div', { class: 'buttons picture' });
     const save = h('button', { title: 'Save a PNG (S)' }, 'Save image');
     save.addEventListener('click', () => this.actions.save());
     const clear = h('button', { title: 'Remove everything (C)' }, 'Clear');
@@ -167,8 +240,7 @@ export class Panel {
     const reset = h('button', { title: 'Put every control back to the original settings' }, 'Reset controls');
     reset.addEventListener('click', () => this.actions.resetSettings());
     actionButtons.append(save, clear, reset);
-    actions.appendChild(actionButtons);
-    el.appendChild(actions);
+    el.appendChild(actionButtons);
 
     this.status = h('div', { class: 'status-line' });
     el.appendChild(this.status);
@@ -181,7 +253,7 @@ export class Panel {
         h(
           'p',
           {},
-          'Space pause time · [ ] time speed · F A I G M J pause parts · L lines · ↑↓ random · 1 2 3 tools · Delete remove selected · Esc deselect · S save · C clear · P panel · H help'
+          'Space pause time · [ ] time speed · F A I G M J pause parts · L lines · ↑↓ random everything · 1 2 3 tools · Delete remove selected · Esc deselect · S save · C clear · P panel · H help'
         )
       )
     );
@@ -197,18 +269,41 @@ export class Panel {
     this.playBtn.textContent = st.paused ? '▶ Resume time' : '❚❚ Pause time';
     this.playBtn.classList.toggle('is-paused', st.paused);
     this.inputs.timeScale.set(Math.max(0, TIME_SCALES.indexOf(s.timeScale)));
-    for (const [key] of PAUSES) this.inputs['pause_' + key].set(!s.paused[key]);
-    this.inputs.fieldSpeed.set(s.fieldSpeed);
-    this.inputs.attractionStrength.set(s.attractionStrength);
-    this.inputs.showLines.set(s.showLines);
-    this.inputs.lineMode.set(s.lineMode);
-    this.inputs.lineOpacity.set(s.lineOpacity);
-    this.inputs.lineColor.set(s.lineColor);
-    this.inputs.randomize.set(s.randomize);
     for (const [key, b] of Object.entries(this.toolButtons)) {
       b.classList.toggle('active', st.tool === key);
       b.setAttribute('aria-pressed', String(st.tool === key));
     }
+    for (const [key] of PAUSES) this.inputs['pause_' + key].set(!s.paused[key]);
+
+    const all = isRandomAll(s);
+    this.randomAllBtn.textContent = all ? 'Random everything: on' : 'Random everything: off';
+    this.randomAllBtn.classList.toggle('active', all);
+    for (const row of Object.values(this.brushRows)) row.sync();
+
+    this.inputs.palette.set(s.palette);
+    this.inputs.fixedColor.set(s.fixedColor);
+    this.inputs.fixedColor.row.hidden = s.palette !== 'fixed';
+    this.inputs.fieldAlpha.set(s.fieldAlpha);
+
+    this.inputs.fieldSpeed.set(s.fieldSpeed);
+    this.inputs.attractionStrength.set(s.attractionStrength);
+    this.inputs.trigger.set(s.trigger);
+
+    this.inputs.voidShow.set(s.voids.show);
+    this.inputs.voidColor.set(s.voids.color);
+    this.inputs.voidStrength.set(s.voids.strength);
+    this.inputs.voidReach.set(s.voids.reach);
+    this.inputs.delayedPull.set(s.voids.delayedPull);
+
+    this.inputs.motionOn.set(s.motion.on);
+    this.inputs.motionModel.set(s.motion.model);
+    this.inputs.motionAmount.set(s.motion.amount);
+    this.motionNote.textContent = MOTION_HELP[s.motion.model] || '';
+
+    this.inputs.showLines.set(s.showLines);
+    this.inputs.lineMode.set(s.lineMode);
+    this.inputs.lineOpacity.set(s.lineOpacity);
+    this.inputs.lineColor.set(s.lineColor);
     this.syncSelection(true);
   }
 
@@ -234,6 +329,24 @@ export class Panel {
   }
 }
 
+function loadOpen() {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_KEY));
+    if (Array.isArray(v)) return new Set(v);
+  } catch {
+    // storage unavailable: use the defaults
+  }
+  return new Set(DEFAULT_OPEN);
+}
+
+function saveOpen(set) {
+  try {
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...set]));
+  } catch {
+    // ignore
+  }
+}
+
 // ---- tiny DOM helpers ----
 
 function h(tag, attrs = {}, ...children) {
@@ -243,10 +356,54 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-function section(title, note) {
-  const s = h('section', {}, h('h3', {}, title));
-  if (note) s.appendChild(h('p', { class: 'note' }, note));
-  return s;
+// A brush property: a value slider, or (when Random is ticked) a min-max range.
+// scale: stored value = shown value * scale (lifespan: seconds -> ticks).
+function rangeProperty(label, min, max, step, fmt, scale, getProp, onChange) {
+  const el = h('div', { class: 'prop' });
+  const value = h('input', { type: 'range', min: String(min), max: String(max), step: String(step) });
+  const out = h('output');
+  const rand = h('input', { type: 'checkbox', title: 'Pick at random from a range' });
+  const lo = h('input', { type: 'number', step: String(step), 'aria-label': `${label} minimum` });
+  const hi = h('input', { type: 'number', step: String(step), 'aria-label': `${label} maximum` });
+  const head = h('div', { class: 'row' }, h('span', {}, label), value, out);
+  const randRow = h('label', { class: 'check small' }, rand, h('span', {}, 'Random'));
+  const rangeRow = h('div', { class: 'range-row' }, h('span', {}, 'from'), lo, h('span', {}, 'to'), hi);
+  el.append(head, randRow, rangeRow);
+
+  value.addEventListener('input', () => {
+    getProp().value = Number(value.value) * scale;
+    out.textContent = fmt(Number(value.value));
+  });
+  rand.addEventListener('change', () => {
+    getProp().random = rand.checked;
+    onChange();
+  });
+  const setRange = () => {
+    const a = parseFloat(lo.value);
+    const b = parseFloat(hi.value);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return;
+    const prop = getProp();
+    prop.min = Math.max(0, Math.min(a, b)) * scale;
+    prop.max = Math.max(0, Math.max(a, b)) * scale;
+    out.textContent = `${fmt(prop.min / scale)}–${fmt(prop.max / scale)}`;
+  };
+  lo.addEventListener('change', setRange);
+  hi.addEventListener('change', setRange);
+
+  return {
+    el,
+    sync() {
+      const prop = getProp();
+      const show = (v) => String(+(v / scale).toFixed(2));
+      value.value = String(prop.value / scale);
+      rand.checked = prop.random;
+      value.disabled = prop.random;
+      rangeRow.hidden = !prop.random;
+      if (document.activeElement !== lo) lo.value = show(prop.min);
+      if (document.activeElement !== hi) hi.value = show(prop.max);
+      out.textContent = prop.random ? `${fmt(prop.min / scale)}–${fmt(prop.max / scale)}` : fmt(prop.value / scale);
+    },
+  };
 }
 
 function slider(label, min, max, step, value, onInput, format) {
