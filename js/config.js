@@ -2,26 +2,61 @@
 // dotsandfields.html; with these defaults the picture is pixel-identical to it.
 
 export const classicDefaults = {
-  // Particles
+  // ---- New particles ("the brush")
+  // Each property is either a fixed value, or drawn at random between min
+  // and max when the particle is placed. The original's random mode is the
+  // range 0..value, which is what min/max default to.
+  brush: {
+    size: { value: 10, random: false, min: 0, max: 10 }, // nucleus radius, px
+    mass: { value: 100, random: false, min: 0, max: 100 },
+    life: { value: 2000, random: false, min: 0, max: 2000 }, // lifespan in ticks
+  },
   coreColor: '#FFFFFF',
-  coreRadius: 10, // nucleus size
-  coreMass: 100,
-  maxAge: 2000, // lifespan in ticks
   ageRate: 1, // lifespan used per tick
-  randomize: false, // random size/lifespan/mass when placed, and random jitter
-  jitter: 10, // max random jump per axis per tick when randomize is on
 
-  // Fields
+  // ---- Field colours
+  // 'classic' is the original "nice random colours" generator.
+  palette: 'classic', // classic | rainbow | pastel | warm | cool | neon | byMass | fixed
+  fixedColor: '#ff7a1a', // used by the 'fixed' palette
+  fieldAlpha: 0.1, // opacity of each field disk, painted every tick
+
+  // ---- Fields
   fieldStartRadius: 10, // a new field starts this big
   fieldSpeed: 1, // px per tick the field front grows (the "speed of light")
-  fieldAlpha: 0.1,
-  voidColor: 'rgba(0,0,0,.15)', // what a dead particle's field turns into
+  // When does an attraction start?
+  //  nucleus: the older particle's field reaches the newer one's nucleus (original)
+  //  touch:   the two fields touch
+  //  both:    each field has reached the other's nucleus
+  //  instant: always, regardless of distance
+  trigger: 'nucleus',
 
-  // Attraction. The Classic step is fieldSpeed / (m1*m2/r^2); this scales it,
-  // so field speed and pull can be adjusted separately.
+  // ---- Voids: when a particle dies its field restarts as a spreading void
+  voids: {
+    show: true,
+    color: '#000000',
+    strength: 0.15, // opacity of the void disk, painted every tick
+    reach: 1 / 3, // the void disappears once its radius passes this fraction of the screen width
+    // Off (original): a dead particle stops pulling instantly, everywhere.
+    // On: it keeps pulling until its void front reaches you, so the loss of
+    // gravity also spreads at field speed.
+    delayedPull: false,
+  },
+
+  // ---- Attraction. The Classic step is fieldSpeed / (m1*m2/r^2); this
+  // scales it, so field speed and pull can be adjusted separately.
   attractionStrength: 1,
 
-  // Time
+  // ---- Random motion
+  // 'classic': a uniform jump of up to +/-amount px per axis every tick, which
+  // replaces velocity motion (the original's random mode). The other models
+  // add to velocity motion instead.
+  motion: {
+    on: false,
+    model: 'classic', // classic | brownian | wander | flow | levy
+    amount: 10,
+  },
+
+  // ---- Time
   timeScale: 1, // 1 = 60 ticks per second, like the original at 60 Hz
   baseTicksPerSecond: 60,
 
@@ -33,20 +68,33 @@ export const classicDefaults = {
     interactions: false, // no field-reach checks: no lines, no attraction
     attraction: false, // lines still show, but nothing is pulled
     movement: false, // velocities aren't applied
-    jitter: false, // random-mode jitter stops
+    jitter: false, // random motion stops
   },
 
-  // Lines between attracting particles
+  // ---- Lines between attracting particles
   showLines: true,
   lineMode: 'baked', // 'baked' into the painting (original) or 'overlay' (not kept)
   lineColor: '#000000',
   lineOpacity: 1,
 
-  // Look
+  // ---- Look
   backgroundColor: '#000000',
 };
 
-// Deep-enough copy of the defaults (the pause flags are nested).
 export function freshSettings() {
-  return { ...classicDefaults, paused: { ...classicDefaults.paused } };
+  return structuredClone(classicDefaults);
+}
+
+// "Random mode" as the original's arrow keys toggled it: random size, mass and
+// life when placing, plus random motion.
+export function isRandomAll(s) {
+  const b = s.brush;
+  return b.size.random && b.mass.random && b.life.random && s.motion.on;
+}
+
+export function setRandomAll(s, on) {
+  s.brush.size.random = on;
+  s.brush.mass.random = on;
+  s.brush.life.random = on;
+  s.motion.on = on;
 }

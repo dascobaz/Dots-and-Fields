@@ -122,7 +122,9 @@ await serveFromDisk(neuCtx);
 const neu = await neuCtx.newPage();
 await neu.goto(`${base}/index.html?seed=${SEED}&manual&dpr=1`);
 await neu.evaluate(() => {
-  window.dotsAndFields.settings.maxAge = 600;
+  const life = window.dotsAndFields.settings.brush.life;
+  life.value = 600;
+  life.max = 600;
   document.getElementById('hint').remove();
 });
 

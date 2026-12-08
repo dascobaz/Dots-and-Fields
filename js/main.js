@@ -1,6 +1,6 @@
 // Dots & Fields: boot, main loop and keyboard.
 
-import { freshSettings } from './config.js';
+import { freshSettings, isRandomAll, setRandomAll } from './config.js';
 import { mulberry32, randomSeed } from './rng.js';
 import { World } from './sim/world.js';
 import { classicTick, classicPaintFrozen } from './sim/classic.js';
@@ -111,12 +111,13 @@ const actions = {
     state.selected = null;
     changed();
   },
+  toggleRandomAll() {
+    setRandomAll(settings, !isRandomAll(settings));
+    changed();
+  },
   resetSettings() {
     const fresh = freshSettings();
-    for (const k of Object.keys(fresh)) {
-      if (k === 'paused') Object.assign(settings.paused, fresh.paused);
-      else settings[k] = fresh[k];
-    }
+    for (const k of Object.keys(fresh)) settings[k] = fresh[k];
     changed();
   },
 };
@@ -174,8 +175,7 @@ document.addEventListener('keydown', (evt) => {
       break;
     case 'ArrowUp':
     case 'ArrowDown':
-      settings.randomize = !settings.randomize;
-      changed();
+      actions.toggleRandomAll();
       break;
     case '[':
     case ']': {
