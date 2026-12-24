@@ -24,6 +24,12 @@ canvas {
 #canvas[data-tool='aim'] {
   cursor: alias;
 }
+#canvas[data-tool='pan'] {
+  cursor: move;
+}
+#canvas[data-tool='emit'] {
+  cursor: cell;
+}
 
 #overlay {
   position: fixed;
@@ -365,4 +371,103 @@ button.play.is-paused {
 
 .keys p {
   margin: 4px 0 0;
+}
+
+/* ---- Busy indicator (rebuilding, replaying, exporting) ---- */
+
+#busy {
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(16, 16, 20, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  z-index: 20;
+}
+#busy .bar {
+  width: 140px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+#busy .bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #8fb6ff;
+}
+
+/* ---- Dialog ---- */
+
+#dialog {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 30;
+  padding: 16px;
+}
+#dialog .box {
+  width: min(720px, 100%);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  background: #141418;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  padding: 14px 18px 18px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+#dialog h2 {
+  font-size: 15px;
+  margin: 0;
+}
+#dialog .close {
+  font-size: 20px;
+  line-height: 1;
+  padding: 2px 10px;
+}
+#dialog .preview {
+  display: block;
+  max-width: 100%;
+  margin: 12px 0;
+  border-radius: 6px;
+}
+#dialog input.link {
+  width: 100%;
+  font: 12px ui-monospace, monospace;
+  padding: 8px;
+  background: #0b0b0e;
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+}
+a.button {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(143, 182, 255, 0.2);
+  color: #cfe0ff;
+  text-decoration: none;
+}
+
+.buttons + .note {
+  margin-top: 8px;
+}
+.zoom-label {
+  align-self: center;
+  min-width: 44px;
+  text-align: center;
 }

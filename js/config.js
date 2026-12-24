@@ -77,6 +77,18 @@ export const classicDefaults = {
     amount: 10,
   },
 
+  // ---- Things that place particles by themselves (Phase 4)
+  ambient: {
+    on: false, // place a particle at a random spot every `every` ticks
+    every: 90,
+    max: 30, // ...while fewer than this many are alive
+  },
+  emitter: {
+    every: 30, // ticks between particles, for new emitters
+    spread: 0.3, // radians of random spread around the emitter's direction
+    max: 250, // emitters pause while there are this many particles
+  },
+
   // ---- Time
   timeScale: 1, // 1 = 60 ticks per second, like the original at 60 Hz
   baseTicksPerSecond: 60,
