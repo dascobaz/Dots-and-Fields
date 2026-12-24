@@ -53,6 +53,14 @@ export class World {
       mass: Math.max(0, pick(b.mass, u3)),
       alive: true,
     };
+    // Phase 3 properties: extra random draws only when switched on.
+    const extra = (prop) => (prop.random ? prop.min + (prop.max - prop.min) * random() : prop.value);
+    const fs = extra(b.fieldSpeed);
+    if (fs !== 1) p.fieldSpeedMul = Math.max(0, fs);
+    const charge = Math.round(extra(b.charge));
+    if (charge) p.charge = Math.max(-1, Math.min(1, charge));
+    const spin = extra(b.spin);
+    if (spin) p.spin = Math.max(-1, Math.min(1, spin));
     if (!colorFirst) p.fieldColor = paletteColor(s, random, p);
     this.particles.unshift(p);
     return p;

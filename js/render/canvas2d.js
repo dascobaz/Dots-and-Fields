@@ -126,10 +126,54 @@ export class Canvas2DRenderer {
 
   // ---- Overlay (redrawn every animation frame) ----
 
-  drawOverlay({ selected, aim }) {
+  // Charge (+ / -) and spin (a small arc with an arrowhead) on each nucleus.
+  drawMarks(c, list) {
+    c.lineWidth = 1.5;
+    for (const p of list) {
+      if (!p.alive || (!p.charge && !p.spin)) continue;
+      const r = Math.max(p.coreRadius, 3);
+      if (p.charge) {
+        const k = Math.max(2, r * 0.55);
+        c.strokeStyle = p.charge > 0 ? 'rgba(255,90,70,0.95)' : 'rgba(90,170,255,0.95)';
+        c.beginPath();
+        c.moveTo(p.x - k, p.y);
+        c.lineTo(p.x + k, p.y);
+        if (p.charge > 0) {
+          c.moveTo(p.x, p.y - k);
+          c.lineTo(p.x, p.y + k);
+        }
+        c.stroke();
+      }
+      if (p.spin) {
+        const rr = r + 4;
+        const span = Math.PI * 1.2 * Math.min(1, Math.abs(p.spin));
+        const ccw = p.spin < 0;
+        const a0 = -Math.PI / 2;
+        const a1 = ccw ? a0 - span : a0 + span;
+        c.strokeStyle = 'rgba(255,255,255,0.7)';
+        c.beginPath();
+        c.arc(p.x, p.y, rr, a0, a1, ccw);
+        c.stroke();
+        // arrowhead at the end of the arc, pointing along the spin
+        const ex = p.x + rr * Math.cos(a1);
+        const ey = p.y + rr * Math.sin(a1);
+        const dir = a1 + (ccw ? -Math.PI / 2 : Math.PI / 2);
+        c.beginPath();
+        c.moveTo(ex, ey);
+        c.lineTo(ex - 4 * Math.cos(dir - 0.5), ey - 4 * Math.sin(dir - 0.5));
+        c.moveTo(ex, ey);
+        c.lineTo(ex - 4 * Math.cos(dir + 0.5), ey - 4 * Math.sin(dir + 0.5));
+        c.stroke();
+      }
+    }
+  }
+
+  drawOverlay({ selected, aim }, world) {
     const c = this.octx;
     const s = this.settings;
     c.clearRect(0, 0, this.width, this.height);
+
+    if (s.showMarks && world) this.drawMarks(c, world.particles);
 
     const lines = this.overlayLines;
     if (s.showLines && s.lineMode === 'overlay' && lines.length) {

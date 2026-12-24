@@ -19,6 +19,11 @@ export function attachPointerInput(canvas, { world, state, onChange }) {
     const tool = state.tool;
     const hit = tool === 'place' ? null : world.particleAt(x, y);
     press = { id: evt.pointerId, x, y, particle: hit, mode: tool, dragging: false, dx: 0, dy: 0 };
+    if (tool === 'place' && world.settings.spray) {
+      // Spray: one particle now, then one every sprayGap px of drag.
+      world.addParticle(x, y);
+      press.sprayed = { x, y };
+    }
     if (hit) {
       state.selected = hit;
       press.dx = hit.x - x;
@@ -33,6 +38,18 @@ export function attachPointerInput(canvas, { world, state, onChange }) {
     if (!press || evt.pointerId !== press.id) return;
     const { x, y } = pos(evt);
     if (!press.dragging && Math.hypot(x - press.x, y - press.y) > DRAG_THRESHOLD) press.dragging = true;
+    if (press.sprayed) {
+      const gap = Math.max(world.settings.sprayGap, 2);
+      let d = Math.hypot(x - press.sprayed.x, y - press.sprayed.y);
+      while (d >= gap) {
+        const t = gap / d;
+        press.sprayed.x += (x - press.sprayed.x) * t;
+        press.sprayed.y += (y - press.sprayed.y) * t;
+        world.addParticle(press.sprayed.x, press.sprayed.y);
+        d -= gap;
+      }
+      return;
+    }
     const p = press.particle;
     if (!press.dragging || !p) return;
     if (press.mode === 'move') {
@@ -48,7 +65,7 @@ export function attachPointerInput(canvas, { world, state, onChange }) {
     const { x, y } = pos(evt);
     const p = press.particle;
     if (press.mode === 'place') {
-      if (!cancelled) world.addParticle(x, y);
+      if (!cancelled && !press.sprayed) world.addParticle(x, y);
     } else if (p) {
       p.held = false;
       if (press.mode === 'aim' && press.dragging && !cancelled) {
