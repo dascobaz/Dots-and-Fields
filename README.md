@@ -48,20 +48,28 @@ a keyboard shortcut.
 
 The panel's sections:
 
-- **New particles**: size, mass and lifespan, each a fixed value or a random
-  range, plus a "Random everything" switch (the original's random mode).
+- **New particles**: size, mass, lifespan, field speed (a multiplier on the
+  global speed), charge (−1, 0, +1) and spin, each a fixed value or a random
+  range, plus a "Random everything" switch (the original's random mode) and
+  Spray: hold and drag with the Place tool to lay a trail of particles.
 - **Field colours**: palettes (Classic, Rainbow, Pastel, Warm, Cool, Neon,
-  By mass, One colour) and field opacity.
+  Grayscale, Random RGB, By mass, One colour) and field opacity.
 - **Fields and attraction**: field speed, attraction strength, and when
   attraction starts: the older field reaches the newer nucleus (original),
   the fields touch, both fields reach, or instantly.
+- **Forces**: the force model (Classic, Newtonian, Yukawa, Lennard-Jones,
+  relativistic flavour, quantum flavour), range, drag, charge and spin
+  strength, and what happens when nuclei touch: pass through (original),
+  merge, bounce, by charge, or by mass. Charged and spinning nuclei get small
+  marks on top of the picture (not painted in).
 - **Voids**: show/hide, colour, strength, how far they spread, and "gravity
   lingers until the void arrives", where a dead particle keeps pulling until
   its void front reaches you.
 - **Random motion**: Classic jitter (original), Brownian, Wandering, Flow
   field or Lévy flight, with an amount slider.
 - **Attraction lines**: show/hide, painted in or on top only, opacity, colour.
-- **Selected particle**: edit mass, nucleus size, remaining life and velocity.
+- **Selected particle**: edit mass, nucleus size, remaining life, velocity,
+  charge and spin.
 
 A typical setup: pause time, place particles, arrange them with Move, give
 some a push with Aim, untick the parts you want held back, then resume time
@@ -82,6 +90,8 @@ js/rng.js             seeded random numbers
 js/colors.js          colour palettes, including the original "nice random colours"
 js/sim/world.js       particles; no drawing, no DOM
 js/sim/classic.js     the Classic rules, step for step as the original, plus options
+js/sim/forces.js      the other force models (summed forces with momentum)
+js/sim/common.js      shared by both: painting, field reach, death and voids, merge/bounce
 js/sim/motion.js      random motion models
 js/render/canvas2d.js painting, visible and overlay canvases
 legacy/original.html  the original file, kept for comparison

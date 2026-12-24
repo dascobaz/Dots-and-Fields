@@ -3,7 +3,8 @@
 import { freshSettings, isRandomAll, setRandomAll } from './config.js';
 import { mulberry32, randomSeed } from './rng.js';
 import { World } from './sim/world.js';
-import { classicTick, classicPaintFrozen } from './sim/classic.js';
+import { classicTick, paintFrozen } from './sim/classic.js';
+import { fieldTick } from './sim/forces.js';
 import { Canvas2DRenderer } from './render/canvas2d.js';
 import { attachPointerInput } from './input.js';
 import { Panel } from './ui/panel.js';
@@ -42,9 +43,11 @@ const state = {
 // One tick of time: simulate (or just repaint, when paused) and stamp.
 function tick() {
   if (state.paused) {
-    classicPaintFrozen(world, renderer);
-  } else {
+    paintFrozen(world, renderer);
+  } else if (settings.force === 'classic') {
     classicTick(world, renderer);
+  } else {
+    fieldTick(world, renderer);
   }
   renderer.present();
 }
@@ -70,7 +73,7 @@ function frame(now) {
   if (n === MAX_TICKS_PER_FRAME) carry = 0; // fell behind: don't spiral
 
   if (state.selected && !world.has(state.selected)) state.selected = null;
-  renderer.drawOverlay(state);
+  renderer.drawOverlay(state, world);
   if (now - lastPanelSync > 200) {
     panel.syncSelection();
     lastPanelSync = now;

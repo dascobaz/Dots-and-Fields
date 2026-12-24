@@ -19,6 +19,8 @@ export const PALETTES = [
   ['warm', 'Warm'],
   ['cool', 'Cool'],
   ['neon', 'Neon'],
+  ['gray', 'Grayscale'],
+  ['rgb', 'Random RGB'],
   ['byMass', 'By mass'],
   ['fixed', 'One colour'],
 ];
@@ -51,6 +53,12 @@ export function paletteColor(settings, random, particle) {
       return hsla(between(160, 290), between(60, 95), between(40, 60), a);
     case 'neon':
       return hsla([300, 180, 90, 50, 330, 200][Math.floor(random() * 6)], 100, 55, a);
+    case 'gray': {
+      const v = Math.floor(between(40, 256));
+      return `rgba(${v},${v},${v},${a})`;
+    }
+    case 'rgb':
+      return `rgba(${Math.floor(random() * 256)},${Math.floor(random() * 256)},${Math.floor(random() * 256)},${a})`;
     case 'byMass': {
       // Light particles blue, heavy ones red, relative to the brush's range.
       const m = settings.brush.mass;

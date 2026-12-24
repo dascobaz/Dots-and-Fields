@@ -21,20 +21,26 @@
 // The painter receives draw calls in exactly the original order, so the
 // simulation never touches the canvas itself.
 //
-// Each part can be paused separately (settings.paused): field growth,
-// ageing, interactions (reach checks and lines), attraction, movement and
-// jitter. A particle being dragged by the user (p.held) doesn't move itself.
-//
-// Options beyond the original (all off or 'classic' by default):
-//  - settings.trigger: what starts an attraction (see pairReach below).
-//  - settings.voids: void colour, strength, reach, and "delayed pull": a dead
-//    particle keeps pulling until its void front reaches you (a "ghost").
-//  - settings.motion: random motion models other than Classic jitter.
+// Options beyond the original, all neutral by default:
+//  - settings.paused: pause each part separately.
+//  - settings.trigger, settings.voids, settings.motion (Phase 2).
+//  - Charge: like charges push apart, opposite charges pull harder.
+//  - Spin: a sideways push, so pairs swirl around each other.
+//  - settings.contact: merge or bounce when nuclei touch.
+// The other force models live in forces.js.
 
 import { applyMotion } from './motion.js';
-import { hexToRgba } from '../colors.js';
-
-const OFFSCREEN_MARGIN = 1; // remove live particles more than 1 screen away
+import {
+  NONE,
+  GHOST_P,
+  GHOST_Q,
+  pairReach,
+  paintParticle,
+  growField,
+  ageAndMaybeDie,
+  shouldRemove,
+  resolveContacts,
+} from './common.js';
 
 export function classicTick(world, painter) {
   const s = world.settings;
@@ -47,7 +53,8 @@ export function classicTick(world, painter) {
   const attract = !paused.attraction;
   const motion = s.motion;
   const classicJitter = motion.on && motion.model === 'classic';
-  const voids = s.voids;
+  const chargeK = s.chargeStrength;
+  const spinK = s.spinStrength;
 
   painter.beginTick?.();
 
@@ -55,9 +62,7 @@ export function classicTick(world, painter) {
     const p = list[i];
 
     paintParticle(p, s, painter);
-
-    p.fieldRadius += growth;
-    if (p.ghost) p.ghostOuter += growth;
+    growField(p, growth);
 
     if ((p.alive || p.ghost) && checkReach) {
       for (let j = 0; j < i; j++) {
@@ -70,7 +75,15 @@ export function classicTick(world, painter) {
         if (kind === NONE) continue;
         if (attract) {
           const grav = (p.mass * q.mass) / (r * r);
-          moveTowards(p, q, pull / grav);
+          let step = pull / grav;
+          // Charge: 1 for neutral pairs (the original), -1 for like charges
+          // at strength 1 (they push apart), 3 for opposite charges.
+          const qq = (p.charge || 0) * (q.charge || 0);
+          if (qq !== 0) step *= 1 - 2 * chargeK * qq;
+          moveTowards(p, q, step);
+          if ((p.spin || q.spin) && r > 0 && kind !== GHOST_P && kind !== GHOST_Q) {
+            swirl(p, q, dx / r, dy / r, Math.abs(step) * 0.5 * spinK);
+          }
           // A ghost has no nucleus left to move: only the living one is pulled.
           if (kind === GHOST_P) p.vx = p.vy = 0;
           else if (kind === GHOST_Q) q.vx = q.vy = 0;
@@ -99,70 +112,36 @@ export function classicTick(world, painter) {
       }
     }
 
-    if (!paused.ageing) p.lifespan -= s.ageRate;
-
-    if (p.alive && p.lifespan <= 0) {
-      // The nucleus vanishes and its field restarts as a spreading void.
-      if (voids.delayedPull) {
-        p.ghost = true;
-        p.ghostOuter = p.fieldRadius; // the old field's front keeps going
-      }
-      p.alive = false;
-      p.coreRadius = 0;
-      p.vx = 0;
-      p.vy = 0;
-      p.fieldRadius = 0;
-      p.fieldColor = voids.color === '#000000' && voids.strength === 0.15 ? CLASSIC_VOID : hexToRgba(voids.color, voids.strength);
-    }
+    ageAndMaybeDie(p, s);
 
     if (shouldRemove(p, world)) {
       list.splice(i, 1);
     }
   }
 
+  resolveContacts(world);
   world.tickCount++;
 }
 
-const CLASSIC_VOID = 'rgba(0,0,0,.15)';
-
-// What kind of interaction a pair has this tick. p is the older particle.
-const NONE = 0;
-const LIVE = 1;
-const GHOST_P = 2; // p is dead but still pulling from its old field
-const GHOST_Q = 3; // q is dead but still pulling
-
-function pairReach(p, q, r, trigger) {
-  if (p.alive && q.alive) {
-    switch (trigger) {
-      case 'touch':
-        return r <= p.fieldRadius + q.fieldRadius ? LIVE : NONE;
-      case 'both':
-        return r <= Math.min(p.fieldRadius, q.fieldRadius) ? LIVE : NONE;
-      case 'instant':
-        return LIVE;
-      default:
-        // 'nucleus' (original): the older field reaches the newer nucleus.
-        return r <= p.fieldRadius ? LIVE : NONE;
-    }
+// Spin: each particle pushes the other sideways (perpendicular to the line
+// between them), in the direction of its own spin.
+function swirl(p, q, ux, uy, amount) {
+  const px = -uy;
+  const py = ux;
+  if (p.spin) {
+    q.vx += px * p.spin * amount;
+    q.vy += py * p.spin * amount;
   }
-  // A ghost pulls the living particle while it sits in the shell between
-  // the void front and the old field front.
-  if (p.ghost && q.alive) return r > p.fieldRadius && r <= p.ghostOuter ? GHOST_P : NONE;
-  if (p.alive && q.ghost) return r > q.fieldRadius && r <= q.ghostOuter ? GHOST_Q : NONE;
-  return NONE;
-}
-
-function paintParticle(p, s, painter) {
-  // A particle being dragged isn't painted, so arranging leaves no smear.
-  if (p.held) return;
-  if (p.alive || s.voids.show) painter.field(p.x, p.y, p.fieldRadius, p.fieldColor);
-  painter.core(p.x, p.y, p.coreRadius, p.coreColor);
+  if (q.spin) {
+    p.vx -= px * q.spin * amount;
+    p.vy -= py * q.spin * amount;
+  }
 }
 
 // Draw the current state without changing anything (used while paused).
 // The original kept drawing every frame while paused, so colours keep
 // deepening; this keeps that.
-export function classicPaintFrozen(world, painter) {
+export function paintFrozen(world, painter) {
   const s = world.settings;
   const list = world.particles;
   const checkReach = !s.paused.interactions;
@@ -184,7 +163,8 @@ export function classicPaintFrozen(world, painter) {
 }
 
 // Sets both particles' velocities toward each other (overwriting them).
-// Same branches and coefficients as the original moveTowards().
+// Same branches and coefficients as the original moveTowards(). A negative
+// step moves them apart.
 function moveTowards(a, b, step) {
   const adx = Math.abs(b.x - a.x);
   const ady = Math.abs(b.y - a.y);
@@ -217,13 +197,4 @@ function setY(a, b, sy) {
     a.vy = 0;
     b.vy = 0;
   }
-}
-
-function shouldRemove(p, world) {
-  const w = world.width;
-  const h = world.height;
-  if (!p.alive && p.fieldRadius > w * world.settings.voids.reach) return true;
-  const mx = w * OFFSCREEN_MARGIN;
-  const my = h * OFFSCREEN_MARGIN;
-  return p.x < -mx || p.x > w + mx || p.y < -my || p.y > h + my;
 }

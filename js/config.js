@@ -10,13 +10,21 @@ export const classicDefaults = {
     size: { value: 10, random: false, min: 0, max: 10 }, // nucleus radius, px
     mass: { value: 100, random: false, min: 0, max: 100 },
     life: { value: 2000, random: false, min: 0, max: 2000 }, // lifespan in ticks
+    // Phase 3. These only draw random numbers when their option is on, so
+    // the Classic picture stays reproducible.
+    fieldSpeed: { value: 1, random: false, min: 0.5, max: 2 }, // x the global field speed
+    charge: { value: 0, random: false, min: -1, max: 1 }, // rounded to -1, 0 or +1
+    spin: { value: 0, random: false, min: -1, max: 1 },
   },
+  // Place tool: hold and drag to spray particles, one every sprayGap px.
+  spray: false,
+  sprayGap: 24,
   coreColor: '#FFFFFF',
   ageRate: 1, // lifespan used per tick
 
   // ---- Field colours
   // 'classic' is the original "nice random colours" generator.
-  palette: 'classic', // classic | rainbow | pastel | warm | cool | neon | byMass | fixed
+  palette: 'classic', // classic | rainbow | pastel | warm | cool | neon | gray | rgb | byMass | fixed
   fixedColor: '#ff7a1a', // used by the 'fixed' palette
   fieldAlpha: 0.1, // opacity of each field disk, painted every tick
 
@@ -45,6 +53,19 @@ export const classicDefaults = {
   // ---- Attraction. The Classic step is fieldSpeed / (m1*m2/r^2); this
   // scales it, so field speed and pull can be adjusted separately.
   attractionStrength: 1,
+
+  // ---- Forces (Phase 3)
+  // classic | newton | yukawa | lennard | relativistic | quantum (see sim/forces.js)
+  force: 'classic',
+  drag: 0.005, // velocity lost per tick in the momentum models
+  forceRange: 120, // px: Yukawa fall-off, Lennard-Jones spacing (about range / 4)
+  chargeStrength: 1, // how strongly charges push and pull
+  spinStrength: 1, // how strongly spin swirls pairs around each other
+  // When two nuclei touch: none (pass through, original) | merge | bounce |
+  // charge (opposites merge, likes bounce) | mass (heavy swallows light)
+  contact: 'none',
+  bounciness: 0.8,
+  showMarks: true, // + / - and spin marks on the overlay
 
   // ---- Random motion
   // 'classic': a uniform jump of up to +/-amount px per axis every tick, which

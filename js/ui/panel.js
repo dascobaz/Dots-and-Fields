@@ -4,6 +4,7 @@
 
 import { PALETTES } from '../colors.js';
 import { MOTION_MODELS, MOTION_HELP } from '../sim/motion.js';
+import { FORCE_MODELS, FORCE_HELP } from '../sim/forces.js';
 import { isRandomAll } from '../config.js';
 
 const TIME_SCALES = [0.1, 0.25, 0.5, 1, 2, 4, 8];
@@ -50,7 +51,23 @@ const BRUSH_PROPS = [
   ['mass', 'Mass', 1, 500, 1, (v) => `${Math.round(v)}`],
   // Lifespan is stored in ticks but shown in seconds (60 ticks per second).
   ['life', 'Lifespan', 2, 160, 1, (v) => `${Math.round(v)} s`, 60],
+  ['fieldSpeed', 'Field speed', 0.1, 4, 0.1, (v) => `${+v.toFixed(1)}×`],
+  ['charge', 'Charge', -1, 1, 1, (v) => (v > 0.5 ? '+1' : v < -0.5 ? '−1' : '0')],
+  ['spin', 'Spin', -1, 1, 0.1, (v) => `${v > 0 ? '+' : ''}${+v.toFixed(1)}`],
 ];
+
+const CONTACTS = [
+  ['none', 'Pass through'],
+  ['merge', 'Merge'],
+  ['bounce', 'Bounce'],
+  ['charge', 'By charge'],
+  ['mass', 'By mass'],
+];
+
+const CONTACT_HELP =
+  'What happens when two nuclei touch. Pass through (original). Merge: they join into one, keeping momentum. ' +
+  'Bounce: they collide. By charge: opposite or neutral charges merge, like charges bounce. ' +
+  'By mass: a particle 3× heavier swallows the lighter one; similar masses bounce.';
 
 const OPEN_KEY = 'dots-and-fields.openSections';
 const DEFAULT_OPEN = ['time', 'parts', 'brush'];
@@ -126,13 +143,19 @@ export class Panel {
       ['lifespan', 'Life left', 10],
       ['vx', 'Velocity x', 0.1],
       ['vy', 'Velocity y', 0.1],
+      ['charge', 'Charge', 1],
+      ['spin', 'Spin', 0.1],
     ];
     for (const [key, label, step] of fields) {
       const input = h('input', { type: 'number', step: String(step) });
       input.addEventListener('input', () => {
         const p = this.state.selected;
         const v = parseFloat(input.value);
-        if (p && Number.isFinite(v)) p[key] = key === 'coreRadius' || key === 'mass' ? Math.max(0, v) : v;
+        if (!p || !Number.isFinite(v)) return;
+        if (key === 'coreRadius' || key === 'mass') p[key] = Math.max(0, v);
+        else if (key === 'charge') p.charge = Math.max(-1, Math.min(1, Math.round(v)));
+        else if (key === 'spin') p.spin = Math.max(-1, Math.min(1, v));
+        else p[key] = v;
       });
       this.selFields[key] = input;
       this.selSection.appendChild(h('label', { class: 'row' }, h('span', {}, label), input));
@@ -174,6 +197,14 @@ export class Panel {
       this.brushRows[key] = row;
       brush.appendChild(row.el);
     }
+    this.brushNote = h('p', { class: 'note' }, 'Field speed multiplies the global field speed. Charge and spin act in every force model.');
+    brush.appendChild(this.brushNote);
+    this.inputs.spray = checkbox('Spray: drag to place many', s().spray, (on) => {
+      s().spray = on;
+      this.sync();
+    }, null, 'With the Place tool, hold and drag to lay down a trail of particles');
+    this.inputs.sprayGap = slider('Spacing', 4, 120, 1, s().sprayGap, (v) => (s().sprayGap = v), (v) => `${Math.round(v)} px`);
+    brush.append(this.inputs.spray.row, this.inputs.sprayGap.row);
 
     // ---- Colours
     const colors = this.section('colors', 'Field colours');
@@ -194,6 +225,31 @@ export class Panel {
     this.inputs.attractionStrength = slider('Attraction', 0, 5, 0.1, s().attractionStrength, (v) => (s().attractionStrength = v), (v) => `${v.toFixed(1)}×`);
     this.inputs.trigger = select('Attract when', TRIGGERS, s().trigger, (v) => (s().trigger = v), TRIGGER_HELP);
     fieldsSec.append(this.inputs.fieldSpeed.row, this.inputs.attractionStrength.row, this.inputs.trigger.row);
+
+    // ---- Forces
+    const forces = this.section('forces', 'Forces', 'How particles pull on each other once a field reaches them.');
+    this.inputs.force = select('Model', FORCE_MODELS, s().force, (v) => {
+      s().force = v;
+      this.sync();
+    });
+    this.forceNote = h('p', { class: 'note' });
+    this.inputs.forceRange = slider('Range', 20, 600, 5, s().forceRange, (v) => (s().forceRange = v), (v) => `${Math.round(v)} px`);
+    this.inputs.forceRange.row.title = 'Yukawa: how far the pull reaches. Lennard-Jones: the spacing particles settle at is about a quarter of this.';
+    this.inputs.drag = slider('Drag', 0, 0.1, 0.001, s().drag, (v) => (s().drag = v), (v) => `${(v * 100).toFixed(1)}%`);
+    this.inputs.drag.row.title = 'Share of velocity lost every step (not used by Classic)';
+    this.inputs.chargeStrength = slider('Charge strength', 0, 3, 0.1, s().chargeStrength, (v) => (s().chargeStrength = v), (v) => `${v.toFixed(1)}×`);
+    this.inputs.chargeStrength.row.title = 'Like charges push apart, opposite charges pull harder';
+    this.inputs.spinStrength = slider('Spin strength', 0, 3, 0.1, s().spinStrength, (v) => (s().spinStrength = v), (v) => `${v.toFixed(1)}×`);
+    this.inputs.spinStrength.row.title = 'Spinning particles push their partners sideways, so pairs swirl';
+    this.inputs.contact = select('When nuclei touch', CONTACTS, s().contact, (v) => {
+      s().contact = v;
+      this.sync();
+    }, CONTACT_HELP);
+    this.inputs.bounciness = slider('Bounciness', 0, 1, 0.05, s().bounciness, (v) => (s().bounciness = v), (v) => `${Math.round(v * 100)}%`);
+    this.inputs.showMarks = checkbox('Show charge and spin marks', s().showMarks, (on) => (s().showMarks = on), null,
+      'Red + and blue − on charged nuclei, a small arrow around spinning ones. Not painted into the picture.');
+    forces.append(this.inputs.force.row, this.forceNote, this.inputs.forceRange.row, this.inputs.drag.row,
+      this.inputs.chargeStrength.row, this.inputs.spinStrength.row, this.inputs.contact.row, this.inputs.bounciness.row, this.inputs.showMarks.row);
 
     // ---- Voids
     const voids = this.section('voids', 'Voids', 'When a particle dies, its field restarts as a spreading void.');
@@ -279,6 +335,22 @@ export class Panel {
     this.randomAllBtn.textContent = all ? 'Random everything: on' : 'Random everything: off';
     this.randomAllBtn.classList.toggle('active', all);
     for (const row of Object.values(this.brushRows)) row.sync();
+    this.inputs.spray.set(s.spray);
+    this.inputs.sprayGap.set(s.sprayGap);
+    this.inputs.sprayGap.row.hidden = !s.spray;
+
+    this.inputs.force.set(s.force);
+    this.forceNote.textContent = FORCE_HELP[s.force] || '';
+    this.inputs.forceRange.set(s.forceRange);
+    this.inputs.forceRange.row.hidden = s.force !== 'yukawa' && s.force !== 'lennard';
+    this.inputs.drag.set(s.drag);
+    this.inputs.drag.row.hidden = s.force === 'classic';
+    this.inputs.chargeStrength.set(s.chargeStrength);
+    this.inputs.spinStrength.set(s.spinStrength);
+    this.inputs.contact.set(s.contact);
+    this.inputs.bounciness.set(s.bounciness);
+    this.inputs.bounciness.row.hidden = s.contact === 'none' || s.contact === 'merge';
+    this.inputs.showMarks.set(s.showMarks);
 
     this.inputs.palette.set(s.palette);
     this.inputs.fixedColor.set(s.fixedColor);
@@ -315,7 +387,7 @@ export class Panel {
     if (p) {
       for (const [key, input] of Object.entries(this.selFields)) {
         if (!force && document.activeElement === input) continue;
-        const v = p[key];
+        const v = p[key] ?? 0;
         input.value = Number.isInteger(v) ? String(v) : v.toFixed(2);
       }
     }
@@ -383,8 +455,9 @@ function rangeProperty(label, min, max, step, fmt, scale, getProp, onChange) {
     const b = parseFloat(hi.value);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return;
     const prop = getProp();
-    prop.min = Math.max(0, Math.min(a, b)) * scale;
-    prop.max = Math.max(0, Math.max(a, b)) * scale;
+    const floor = Math.min(min, 0); // sizes and masses can't go below 0; charge and spin can
+    prop.min = Math.max(floor, Math.min(a, b)) * scale;
+    prop.max = Math.max(floor, Math.max(a, b)) * scale;
     out.textContent = `${fmt(prop.min / scale)}–${fmt(prop.max / scale)}`;
   };
   lo.addEventListener('change', setRange);
