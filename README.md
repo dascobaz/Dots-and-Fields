@@ -33,7 +33,11 @@ a keyboard shortcut.
 | Key | Action |
 | --- | --- |
 | Click | Place a particle (Place tool) |
-| 1 / 2 / 3 | Tools: Place, Move (drag a particle), Aim (drag from a particle to set its velocity) |
+| 1 – 5 | Tools: Place, Move (drag a particle), Aim (drag from a particle to set its velocity), Pan, Emit (drag to aim an emitter; click one to remove it) |
+| U, Ctrl/Cmd+Z | Undo: back to just before your last action |
+| R | Replay the scene from the start (Esc skips to the end) |
+| Scroll, pinch, + / − / 0 | Zoom; 0 resets the view. Right-drag pans too |
+| Shift+A | Ambient mode on/off |
 | Space | Pause / resume time (← / → also pause and resume) |
 | [ / ] | Slower / faster time (0.1× to 8×) |
 | F A I G M J | Pause or resume one part: Field growth, Ageing, Interactions, Attraction (gravity), Movement, random motion (J) |
@@ -47,6 +51,13 @@ a keyboard shortcut.
 | H | Show / hide the hint |
 
 The panel's sections:
+
+- **Scene**: templates (Classic bloom, binary pair, carbon-like shells,
+  lattice, spinning disk, colliding clusters; optionally start paused),
+  undo, replay, copy a share link, save/open a scene file, repaint the
+  picture at 2× or 4×, record a video of the replay, and zoom controls.
+- **Ambient and emitters**: ambient mode places a particle at a random spot
+  every few seconds (up to a number alive); emitter rate, spread and a cap.
 
 - **New particles**: size, mass, lifespan, field speed (a multiplier on the
   global speed), charge (−1, 0, +1) and spin, each a fixed value or a random
@@ -76,6 +87,15 @@ some a push with Aim, untick the parts you want held back, then resume time
 and tick parts back on one at a time.
 
 URL options: `?seed=123` replays the same random choices for the same clicks.
+A share link carries the whole scene after `#scene=`, compressed.
+
+How scenes work: everything you do (clicks, drags, setting changes, pauses,
+templates, zoom) is recorded as a list of events, each stamped with the
+frame it happened before. Replaying the list from the seed rebuilds the
+same picture pixel for pixel, which is what undo, replay, share links and
+the high-resolution export use. One shortcut: during long pauses, replay
+skips repaints after the first 300 frames, since the colours have long
+saturated by then.
 
 ## Layout
 
@@ -92,6 +112,12 @@ js/sim/world.js       particles; no drawing, no DOM
 js/sim/classic.js     the Classic rules, step for step as the original, plus options
 js/sim/forces.js      the other force models (summed forces with momentum)
 js/sim/common.js      shared by both: painting, field reach, death and voids, merge/bounce
+js/scene/events.js    the event list a scene is made of, and how each event is applied
+js/scene/scene.js     live recording, undo, share-link encoding
+js/scene/runner.js    replays a scene's events (undo, load, replay, export)
+js/scene/templates.js ready-made scenes
+js/scene/spawners.js  ambient mode and emitters
+js/scene/export.js    high-resolution repaint and video recording
 js/sim/motion.js      random motion models
 js/render/canvas2d.js painting, visible and overlay canvases
 legacy/original.html  the original file, kept for comparison

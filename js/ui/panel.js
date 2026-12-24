@@ -6,6 +6,7 @@ import { PALETTES } from '../colors.js';
 import { MOTION_MODELS, MOTION_HELP } from '../sim/motion.js';
 import { FORCE_MODELS, FORCE_HELP } from '../sim/forces.js';
 import { isRandomAll } from '../config.js';
+import { TEMPLATES } from '../scene/templates.js';
 
 const TIME_SCALES = [0.1, 0.25, 0.5, 1, 2, 4, 8];
 
@@ -44,6 +45,8 @@ const TOOLS = [
   ['place', 'Place', '1', 'Click to place a particle'],
   ['move', 'Move', '2', 'Drag a particle to move it; click to select'],
   ['aim', 'Aim', '3', 'Drag from a particle to set its velocity'],
+  ['pan', 'Pan', '4', 'Drag to move the view. Scroll or pinch to zoom.'],
+  ['emit', 'Emit', '5', 'Drag to place an emitter that shoots particles that way; click an emitter to remove it'],
 ];
 
 const BRUSH_PROPS = [
@@ -70,10 +73,11 @@ const CONTACT_HELP =
   'By mass: a particle 3× heavier swallows the lighter one; similar masses bounce.';
 
 const OPEN_KEY = 'dots-and-fields.openSections';
-const DEFAULT_OPEN = ['time', 'parts', 'brush'];
+const DEFAULT_OPEN = ['time', 'scene', 'parts', 'brush'];
 
 export class Panel {
-  constructor(root, { settings, state, world, actions }) {
+  constructor(root, { settings, state, world, actions, renderer }) {
+    this.renderer = renderer;
     this.root = root;
     this.settings = settings;
     this.state = state;
@@ -152,29 +156,110 @@ export class Panel {
         const p = this.state.selected;
         const v = parseFloat(input.value);
         if (!p || !Number.isFinite(v)) return;
-        if (key === 'coreRadius' || key === 'mass') p[key] = Math.max(0, v);
-        else if (key === 'charge') p.charge = Math.max(-1, Math.min(1, Math.round(v)));
-        else if (key === 'spin') p.spin = Math.max(-1, Math.min(1, v));
-        else p[key] = v;
+        let value = v;
+        if (key === 'coreRadius' || key === 'mass') value = Math.max(0, v);
+        else if (key === 'charge') value = Math.max(-1, Math.min(1, Math.round(v)));
+        else if (key === 'spin') value = Math.max(-1, Math.min(1, v));
+        this.actions.editSelected(key, value);
       });
       this.selFields[key] = input;
       this.selSection.appendChild(h('label', { class: 'row' }, h('span', {}, label), input));
     }
     const selButtons = h('div', { class: 'buttons' });
     const stop = h('button', { title: 'Set velocity to zero' }, 'Stop');
-    stop.addEventListener('click', () => {
-      const p = this.state.selected;
-      if (p) {
-        p.vx = 0;
-        p.vy = 0;
-        this.sync();
-      }
-    });
+    stop.addEventListener('click', () => this.actions.stopSelected());
     const del = h('button', { title: 'Delete (Delete key)' }, 'Delete');
     del.addEventListener('click', () => this.actions.deleteSelected());
     selButtons.append(stop, del);
     this.selSection.appendChild(selButtons);
     el.appendChild(this.selSection);
+
+    // ---- Scene: templates, undo, replay, share, export
+    const sceneSec = this.section('scene', 'Scene', 'Everything you do is recorded, so a picture can be undone, replayed, shared and exported.');
+    const tplNames = TEMPLATES.map((t) => [t.id, t.name]);
+    this.tplId = TEMPLATES[0].id;
+    this.inputs.template = select('Template', tplNames, this.tplId, (v) => {
+      this.tplId = v;
+      this.tplNote.textContent = TEMPLATES.find((t) => t.id === v).help;
+    });
+    this.tplNote = h('p', { class: 'note' }, TEMPLATES[0].help);
+    this.tplClear = checkbox('Clear the canvas first', true, () => {});
+    this.tplPaused = checkbox('Start paused', false, () => {}, null, 'Load the template with time paused, so you can adjust it first');
+    const loadTpl = h('button', { class: 'wide', title: 'Templates set the forces they need; other settings stay as they are' }, 'Load template');
+    loadTpl.addEventListener('click', () =>
+      this.actions.loadTemplate(this.tplId, {
+        clearFirst: this.tplClear.input.checked,
+        startPaused: this.tplPaused.input.checked,
+      })
+    );
+    const sceneButtons = h('div', { class: 'buttons' });
+    this.undoBtn = h('button', { title: 'Go back to just before your last action (U or Ctrl/Cmd+Z)' }, 'Undo');
+    this.undoBtn.addEventListener('click', () => this.actions.undo());
+    const replay = h('button', { title: 'Watch the picture build again from the start (R)' }, 'Replay');
+    replay.addEventListener('click', () => this.actions.replay());
+    const share = h('button', { title: 'Copy a link that rebuilds this picture' }, 'Copy link');
+    share.addEventListener('click', () => this.actions.copyLink());
+    sceneButtons.append(this.undoBtn, replay, share);
+    const fileButtons = h('div', { class: 'buttons' });
+    const saveScene = h('button', { title: 'Download the scene as a file you can open later' }, 'Save scene');
+    saveScene.addEventListener('click', () => this.actions.saveScene());
+    const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: '' });
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files[0]) this.actions.openScene(fileInput.files[0]);
+      fileInput.value = '';
+    });
+    const openScene = h('button', { title: 'Open a saved scene file' }, 'Open scene');
+    openScene.addEventListener('click', () => fileInput.click());
+    fileButtons.append(saveScene, openScene, fileInput);
+    const exportButtons = h('div', { class: 'buttons' });
+    for (const k of [2, 4]) {
+      const b = h('button', { title: `Repaint the whole scene at ${k}× resolution` }, `Picture ${k}×`);
+      b.addEventListener('click', () => this.actions.exportImage(k));
+      exportButtons.appendChild(b);
+    }
+    const video = h('button', { title: 'Replay the scene and record it as a video' }, 'Video');
+    video.addEventListener('click', () => this.actions.recordVideo());
+    exportButtons.appendChild(video);
+    const viewRow = h('div', { class: 'buttons' });
+    this.zoomOut = h('button', { title: 'Zoom out (−)' }, '−');
+    this.zoomOut.addEventListener('click', () => this.actions.zoom(0.8));
+    this.zoomLabel = h('span', { class: 'zoom-label' });
+    this.zoomIn = h('button', { title: 'Zoom in (+)' }, '+');
+    this.zoomIn.addEventListener('click', () => this.actions.zoom(1.25));
+    const resetView = h('button', { title: 'Back to 100% (0)' }, 'Reset view');
+    resetView.addEventListener('click', () => this.actions.resetView());
+    viewRow.append(this.zoomOut, this.zoomLabel, this.zoomIn, resetView);
+    sceneSec.append(
+      this.inputs.template.row,
+      this.tplNote,
+      this.tplClear.row,
+      this.tplPaused.row,
+      loadTpl,
+      sceneButtons,
+      fileButtons,
+      h('p', { class: 'note' }, 'Export: repaint at higher resolution, or record a replay.'),
+      exportButtons,
+      h('p', { class: 'note' }, 'View: scroll or pinch to zoom, drag with the Pan tool or the right mouse button.'),
+      viewRow
+    );
+
+    // ---- Ambient mode and emitters
+    const auto = this.section('auto', 'Ambient and emitters', 'Particles that place themselves.');
+    this.inputs.ambientOn = checkbox('Ambient mode', s().ambient.on, (on) => {
+      s().ambient.on = on;
+      this.sync();
+    }, null, 'Places a particle at a random spot every so often, so the picture keeps painting itself');
+    this.inputs.ambientEvery = slider('Every', 10, 600, 5, s().ambient.every, (v) => (s().ambient.every = v), (v) => `${(v / 60).toFixed(1)} s`);
+    this.inputs.ambientMax = slider('Up to', 2, 120, 1, s().ambient.max, (v) => (s().ambient.max = v), (v) => `${Math.round(v)} alive`);
+    this.emitNote = h('p', { class: 'note' }, 'Emitters: pick the Emit tool (5) and drag to aim one. Click an emitter to remove it.');
+    this.inputs.emitEvery = slider('Emit every', 2, 240, 1, s().emitter.every, (v) => (s().emitter.every = v), (v) => `${(v / 60).toFixed(2)} s`);
+    this.inputs.emitEvery.row.title = 'For new emitters';
+    this.inputs.emitSpread = slider('Spread', 0, 3.14, 0.02, s().emitter.spread, (v) => (s().emitter.spread = v), (v) => `${Math.round((v * 180) / Math.PI)}°`);
+    this.inputs.emitSpread.row.title = 'Random spread around the direction, for new emitters';
+    this.inputs.emitMax = slider('Pause at', 20, 600, 10, s().emitter.max, (v) => (s().emitter.max = v), (v) => `${Math.round(v)} particles`);
+    this.inputs.emitMax.row.title = 'Emitters wait while there are this many particles (keeps things smooth)';
+    auto.append(this.inputs.ambientOn.row, this.inputs.ambientEvery.row, this.inputs.ambientMax.row, this.emitNote,
+      this.inputs.emitEvery.row, this.inputs.emitSpread.row, this.inputs.emitMax.row);
 
     // ---- Running parts
     const parts = this.section('parts', 'Running parts', 'Untick to pause just that part. Place particles, then tick parts back on to see what happens.');
@@ -309,7 +394,7 @@ export class Panel {
         h(
           'p',
           {},
-          'Space pause time · [ ] time speed · F A I G M J pause parts · L lines · ↑↓ random everything · 1 2 3 tools · Delete remove selected · Esc deselect · S save · C clear · P panel · H help'
+          'Space pause time · [ ] time speed · F A I G M J pause parts · L lines · ↑↓ random everything · 1–5 tools · Shift+A ambient · U or Ctrl/Cmd+Z undo · R replay · + − 0 zoom · Delete remove selected · Esc deselect · S save image · C clear · P panel · H help'
         )
       )
     );
@@ -322,6 +407,8 @@ export class Panel {
     this.root.classList.toggle('collapsed', !st.panelOpen);
     this.toggleBtn.classList.toggle('hidden-btn', st.panelOpen);
 
+    this.undoBtn.disabled = !this.actions.canUndo();
+    if (this.renderer) this.zoomLabel.textContent = `${Math.round(this.renderer.view.s * 100)}%`;
     this.playBtn.textContent = st.paused ? '▶ Resume time' : '❚❚ Pause time';
     this.playBtn.classList.toggle('is-paused', st.paused);
     this.inputs.timeScale.set(Math.max(0, TIME_SCALES.indexOf(s.timeScale)));
@@ -335,6 +422,14 @@ export class Panel {
     this.randomAllBtn.textContent = all ? 'Random everything: on' : 'Random everything: off';
     this.randomAllBtn.classList.toggle('active', all);
     for (const row of Object.values(this.brushRows)) row.sync();
+    this.inputs.ambientOn.set(s.ambient.on);
+    this.inputs.ambientEvery.set(s.ambient.every);
+    this.inputs.ambientMax.set(s.ambient.max);
+    this.inputs.ambientEvery.row.hidden = !s.ambient.on;
+    this.inputs.ambientMax.row.hidden = !s.ambient.on;
+    this.inputs.emitEvery.set(s.emitter.every);
+    this.inputs.emitSpread.set(s.emitter.spread);
+    this.inputs.emitMax.set(s.emitter.max);
     this.inputs.spray.set(s.spray);
     this.inputs.sprayGap.set(s.sprayGap);
     this.inputs.sprayGap.row.hidden = !s.spray;
@@ -382,6 +477,8 @@ export class Panel {
   // Called often: keeps the selected particle's numbers live without
   // overwriting a field the user is typing in.
   syncSelection(force = false) {
+    this.undoBtn.disabled = !this.actions.canUndo();
+    if (this.renderer) this.zoomLabel.textContent = `${Math.round(this.renderer.view.s * 100)}%`;
     const p = this.state.selected;
     this.selSection.hidden = !p;
     if (p) {
@@ -507,6 +604,7 @@ function checkbox(label, checked, onChange, key, help) {
   if (help) row.title = help;
   return {
     row,
+    input,
     set(v) {
       input.checked = v;
     },

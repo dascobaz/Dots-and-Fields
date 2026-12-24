@@ -27,6 +27,81 @@ export class Canvas2DRenderer {
     this.width = 0;
     this.height = 0;
     this.overlayLines = []; // flat x1,y1,x2,y2 list from the latest tick
+    // Zoom and pan: screen = world * s + (x, y). The painting is kept in
+    // screen pixels; when the view changes, what is already painted is
+    // scaled and shifted to match, and new paint is drawn at the new scale.
+    this.view = { s: 1, x: 0, y: 0 };
+  }
+
+  getView() {
+    return { ...this.view };
+  }
+
+  setView(v) {
+    const old = this.view;
+    if (old.s === v.s && old.x === v.x && old.y === v.y) return;
+    this.view = { s: v.s, x: v.x, y: v.y };
+    if (!this.width) return;
+    const dpr = this.pixelRatio;
+    const k = v.s / old.s;
+    const tx = dpr * (v.x - old.x * k);
+    const ty = dpr * (v.y - old.y * k);
+    const oldVisible = copyCanvas(this.canvas);
+    const oldPaint = copyCanvas(this.paint);
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ctx.fillStyle = this.settings.backgroundColor;
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    this.ctx.setTransform(k, 0, 0, k, tx, ty);
+    this.ctx.drawImage(oldVisible, 0, 0);
+    this.pctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.pctx.clearRect(0, 0, this.paint.width, this.paint.height);
+    this.pctx.setTransform(k, 0, 0, k, tx, ty);
+    this.pctx.drawImage(oldPaint, 0, 0);
+    this.applyTransforms();
+  }
+
+  // World -> canvas transforms for every layer.
+  applyTransforms() {
+    const dpr = this.pixelRatio;
+    const { s, x, y } = this.view;
+    const a = dpr * s;
+    this.ctx.setTransform(a, 0, 0, a, dpr * x, dpr * y);
+    this.pctx.setTransform(a, 0, 0, a, dpr * x, dpr * y);
+    this.octx.setTransform(a, 0, 0, a, dpr * x, dpr * y);
+    this.pctx.lineWidth = 1;
+  }
+
+  // Screen (CSS px) -> world coordinates.
+  toWorld(sx, sy) {
+    const { s, x, y } = this.view;
+    return { x: (sx - x) / s, y: (sy - y) / s };
+  }
+
+  // ---- Snapshots for undo ----
+
+  canvasBytes() {
+    return this.canvas.width * this.canvas.height * 4;
+  }
+
+  copyCanvases() {
+    return { visible: copyCanvas(this.canvas), paint: copyCanvas(this.paint) };
+  }
+
+  restoreCanvases({ visible, paint }, width, height) {
+    if (width !== this.width || height !== this.height) {
+      this.width = 0; // resize without carrying the current picture over
+      this.resize(width, height);
+    }
+    for (const [ctx, src] of [
+      [this.ctx, visible],
+      [this.pctx, paint],
+    ]) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.drawImage(src, 0, 0);
+      ctx.restore();
+    }
   }
 
   // Size in CSS pixels. Keeps whatever has been painted so far.
@@ -57,10 +132,7 @@ export class Canvas2DRenderer {
     if (oldVisible) this.ctx.drawImage(oldVisible, 0, 0);
     if (oldPaint) this.pctx.drawImage(oldPaint, 0, 0);
 
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.pctx.lineWidth = 1;
+    this.applyTransforms();
   }
 
   // Wipe everything back to the background.
@@ -126,6 +198,22 @@ export class Canvas2DRenderer {
 
   // ---- Overlay (redrawn every animation frame) ----
 
+  // Emitters: a small diamond with an arrow for their direction.
+  drawEmitters(c, list) {
+    for (const e of list) {
+      c.strokeStyle = 'rgba(255,220,120,0.9)';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(e.x, e.y - 7);
+      c.lineTo(e.x + 7, e.y);
+      c.lineTo(e.x, e.y + 7);
+      c.lineTo(e.x - 7, e.y);
+      c.closePath();
+      c.stroke();
+      arrow(c, e.x, e.y, e.x + e.vx * AIM_SCALE * 0.6, e.y + e.vy * AIM_SCALE * 0.6, 'rgba(255,220,120,0.6)');
+    }
+  }
+
   // Charge (+ / -) and spin (a small arc with an arrowhead) on each nucleus.
   drawMarks(c, list) {
     c.lineWidth = 1.5;
@@ -171,9 +259,13 @@ export class Canvas2DRenderer {
   drawOverlay({ selected, aim }, world) {
     const c = this.octx;
     const s = this.settings;
-    c.clearRect(0, 0, this.width, this.height);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, this.overlay.width, this.overlay.height);
+    c.restore();
 
     if (s.showMarks && world) this.drawMarks(c, world.particles);
+    if (world && world.emitters.length) this.drawEmitters(c, world.emitters);
 
     const lines = this.overlayLines;
     if (s.showLines && s.lineMode === 'overlay' && lines.length) {

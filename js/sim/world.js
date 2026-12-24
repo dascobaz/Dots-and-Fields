@@ -17,6 +17,32 @@ export class World {
     this.random = random;
     this.particles = [];
     this.tickCount = 0;
+    this.nextId = 0; // every particle gets a lasting id, so scenes can be replayed
+    this.emitters = []; // { id, x, y, vx, vy, every, spread, born }
+  }
+
+  addEmitter(x, y, vx, vy) {
+    const s = this.settings.emitter;
+    const e = { id: this.nextId++, x, y, vx, vy, every: Math.max(1, Math.round(s.every)), spread: s.spread, born: this.tickCount };
+    this.emitters.push(e);
+    return e;
+  }
+
+  emitterAt(x, y, reach = 12) {
+    let best = null;
+    let bestD = reach;
+    for (const e of this.emitters) {
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d <= bestD) {
+        best = e;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  byId(id) {
+    return this.particles.find((p) => p.id === id) || null;
   }
 
   resize(width, height) {
@@ -41,6 +67,7 @@ export class World {
     const pick = (prop, u) => (prop.random ? prop.min + (prop.max - prop.min) * u : prop.value);
 
     const p = {
+      id: this.nextId++,
       x,
       y,
       vx: 0,
@@ -68,6 +95,7 @@ export class World {
 
   clear() {
     this.particles.length = 0;
+    this.emitters.length = 0;
   }
 
   remove(p) {
