@@ -30,6 +30,9 @@ GitHub Pages can host it as is (Settings → Pages → deploy from this branch).
 Press **P** (or the Controls button) for the panel. Everything in it also has
 a keyboard shortcut.
 
+The quick controls in the top-left corner are always on screen: play/pause,
+slower and faster time, and undo.
+
 | Key | Action |
 | --- | --- |
 | Click | Place a particle (Place tool) |

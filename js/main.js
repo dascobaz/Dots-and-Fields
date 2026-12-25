@@ -281,6 +281,12 @@ const actions = {
     if (!state.busy) pointer.zoomAt(window.innerWidth / 2, window.innerHeight / 2, factor);
     changed();
   },
+  stepTimeScale(dir) {
+    const scales = Panel.timeScales();
+    const i = Math.max(0, scales.indexOf(settings.timeScale)) + dir;
+    settings.timeScale = scales[Math.min(scales.length - 1, Math.max(0, i))];
+    changed();
+  },
   toggleRandomAll() {
     setRandomAll(settings, !isRandomAll(settings));
     changed();
@@ -431,13 +437,9 @@ document.addEventListener('keydown', (evt) => {
       actions.toggleRandomAll();
       break;
     case '[':
-    case ']': {
-      const scales = Panel.timeScales();
-      const i = Math.max(0, scales.indexOf(settings.timeScale)) + (key === ']' ? 1 : -1);
-      settings.timeScale = scales[Math.min(scales.length - 1, Math.max(0, i))];
-      changed();
+    case ']':
+      actions.stepTimeScale(key === ']' ? 1 : -1);
       break;
-    }
     case 'l':
       settings.showLines = !settings.showLines;
       changed();
