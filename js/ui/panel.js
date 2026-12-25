@@ -73,7 +73,11 @@ const CONTACT_HELP =
   'By mass: a particle 3× heavier swallows the lighter one; similar masses bounce.';
 
 const OPEN_KEY = 'dots-and-fields.openSections';
-const DEFAULT_OPEN = ['time', 'scene', 'parts', 'brush'];
+const DEFAULT_OPEN = ['brush', 'scene'];
+
+// Sections in the order they're most often reached for: the brush, lines
+// and randomness first, then scenes, then the deeper physics.
+const SECTION_ORDER = ['brush', 'lines', 'motion', 'scene', 'colors', 'fields', 'forces', 'auto', 'voids', 'parts', 'touch'];
 
 export class Panel {
   constructor(root, { settings, state, world, actions, renderer }) {
@@ -93,6 +97,7 @@ export class Panel {
   // which the caller fills.
   section(id, title, note) {
     const d = h('details', { class: 'section' });
+    (this.sectionEls ||= {})[id] = d;
     d.open = this.openSections.has(id);
     d.appendChild(h('summary', {}, h('span', {}, title)));
     const body = h('div', { class: 'section-body' });
@@ -285,6 +290,18 @@ export class Panel {
     auto.append(this.inputs.ambientOn.row, this.inputs.ambientEvery.row, this.inputs.ambientMax.row, this.emitNote,
       this.inputs.emitEvery.row, this.inputs.emitSpread.row, this.inputs.emitMax.row);
 
+    // ---- Touch and pen
+    const touchSec = this.section('touch', 'Touch and pen', 'On a tablet: press and hold a particle to pick it up and move it.');
+    this.inputs.pressureSize = checkbox('Pen pressure sets size', s().touch.pressureSize, (on) => {
+      s().touch.pressureSize = on;
+      this.sync();
+    }, null, 'Press harder with Apple Pencil or a stylus for bigger nuclei');
+    this.inputs.pressureMin = slider('Lightest', 0.1, 1, 0.05, s().touch.pressureMin, (v) => (s().touch.pressureMin = v), (v) => `${v.toFixed(2)}×`);
+    this.inputs.pressureMax = slider('Hardest', 1, 3, 0.05, s().touch.pressureMax, (v) => (s().touch.pressureMax = v), (v) => `${v.toFixed(2)}×`);
+    this.inputs.fingersNavigate = checkbox('With a pen, fingers pan and zoom', s().touch.fingersNavigate, (on) => (s().touch.fingersNavigate = on), null,
+      'Once you use a pen, a resting palm or finger won\u2019t place particles: one finger pans, two fingers zoom.');
+    touchSec.append(this.inputs.pressureSize.row, this.inputs.pressureMin.row, this.inputs.pressureMax.row, this.inputs.fingersNavigate.row);
+
     // ---- Running parts
     const parts = this.section('parts', 'Running parts', 'Untick to pause just that part. Place particles, then tick parts back on to see what happens.');
     for (const [key, label, k] of PAUSES) {
@@ -394,7 +411,13 @@ export class Panel {
     ], s().lineMode, (v) => (s().lineMode = v), 'Painted-in lines stay in the picture; on-top lines show only the current pulls');
     this.inputs.lineOpacity = slider('Opacity', 0.05, 1, 0.05, s().lineOpacity, (v) => (s().lineOpacity = v), (v) => `${Math.round(v * 100)}%`);
     this.inputs.lineColor = colorInput('Colour', s().lineColor, (v) => (s().lineColor = v));
-    lines.append(this.inputs.showLines.row, this.inputs.lineMode.row, this.inputs.lineOpacity.row, this.inputs.lineColor.row);
+    this.inputs.lineDrawing = select('Drawing', [
+      ['auto', 'Exact, fast when busy'],
+      ['exact', 'Always exact'],
+      ['fast', 'Always fast'],
+    ], s().lineDrawing, (v) => (s().lineDrawing = v),
+    'Exact strokes every line on its own, like the original. With hundreds of particles that gets slow, so by default lines are drawn together once there are more than 400 in a step (tiny differences where lines cross).');
+    lines.append(this.inputs.showLines.row, this.inputs.lineMode.row, this.inputs.lineOpacity.row, this.inputs.lineColor.row, this.inputs.lineDrawing.row);
 
     // ---- Picture
     const actionButtons = h('div', { class: 'buttons picture' });
@@ -406,6 +429,13 @@ export class Panel {
     reset.addEventListener('click', () => this.actions.resetSettings());
     actionButtons.append(save, clear, reset);
     el.appendChild(actionButtons);
+
+    // ---- Install as an app
+    this.installBtn = h('button', { class: 'wide', title: 'Add Dots & Fields to your home screen or dock; works offline' }, 'Install as an app');
+    this.installBtn.addEventListener('click', () => this.actions.installApp());
+    this.iosNote = h('p', { class: 'note' }, 'To install on iPad or iPhone: tap Share, then Add to Home Screen. It then opens full screen and works offline.');
+    el.append(this.installBtn, this.iosNote);
+    for (const id of SECTION_ORDER) el.insertBefore(this.sectionEls[id], actionButtons);
 
     this.status = h('div', { class: 'status-line' });
     el.appendChild(this.status);
@@ -500,6 +530,16 @@ export class Panel {
     this.inputs.lineMode.set(s.lineMode);
     this.inputs.lineOpacity.set(s.lineOpacity);
     this.inputs.lineColor.set(s.lineColor);
+    this.inputs.lineDrawing.set(s.lineDrawing);
+    this.inputs.pressureSize.set(s.touch.pressureSize);
+    this.inputs.pressureMin.set(s.touch.pressureMin);
+    this.inputs.pressureMax.set(s.touch.pressureMax);
+    this.inputs.pressureMin.row.hidden = !s.touch.pressureSize;
+    this.inputs.pressureMax.row.hidden = !s.touch.pressureSize;
+    this.inputs.fingersNavigate.set(s.touch.fingersNavigate);
+    const app = this.actions.appState();
+    this.installBtn.hidden = !app.canPrompt;
+    this.iosNote.hidden = !app.iosHint;
     this.syncSelection(true);
   }
 

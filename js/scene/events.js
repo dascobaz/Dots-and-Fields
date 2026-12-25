@@ -8,7 +8,7 @@
 // frames change the picture too).
 //
 // Event types (t):
-//   add   {x, y}           place a particle with the brush
+//   add   {x, y, sz?}      place a particle with the brush (sz: pen pressure size factor)
 //   pos   {id, x, y}       move a particle (Move tool)
 //   hold  {id, on}         pick a particle up / put it down
 //   vel   {id, vx, vy}     set a velocity (Aim tool, Stop button)
@@ -43,9 +43,11 @@ export function applyEvent(ctx, e) {
   const { world, renderer, settings, state } = ctx;
   const p = e.id === undefined ? null : world.byId(e.id);
   switch (e.t) {
-    case 'add':
-      world.addParticle(e.x, e.y);
+    case 'add': {
+      const p = world.addParticle(e.x, e.y);
+      if (e.sz !== undefined) p.coreRadius *= e.sz; // pen pressure
       break;
+    }
     case 'pos':
       if (p) {
         p.x = e.x;

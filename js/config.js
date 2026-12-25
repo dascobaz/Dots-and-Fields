@@ -16,6 +16,13 @@ export const classicDefaults = {
     charge: { value: 0, random: false, min: -1, max: 1 }, // rounded to -1, 0 or +1
     spin: { value: 0, random: false, min: -1, max: 1 },
   },
+  // Touch and pen (Phase 5)
+  touch: {
+    pressureSize: true, // pen pressure scales the nucleus size
+    pressureMin: 0.4, // size factor at the lightest touch
+    pressureMax: 1.6, // ...and at full pressure
+    fingersNavigate: true, // once a pen is used, fingers pan and zoom instead of drawing
+  },
   // Place tool: hold and drag to spray particles, one every sprayGap px.
   spray: false,
   sprayGap: 24,
@@ -109,6 +116,9 @@ export const classicDefaults = {
   lineMode: 'baked', // 'baked' into the painting (original) or 'overlay' (not kept)
   lineColor: '#000000',
   lineOpacity: 1,
+  // exact: every line stroked on its own (original). auto: exact until a step
+  // has more than 400 lines, then batched for speed. fast: always batched.
+  lineDrawing: 'auto',
 
   // ---- Look
   backgroundColor: '#000000',

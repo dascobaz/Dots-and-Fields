@@ -14,6 +14,31 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
   let press = null; // the active one-finger / mouse press
   const touches = new Map(); // pointerId -> screen position, for pinch
   let pinch = null;
+  let penSeen = false; // once a pen is used, fingers can navigate instead of drawing
+  const LONG_PRESS_MS = 450;
+
+  // Pen pressure -> nucleus size factor (only for pens, when switched on).
+  function sizeFactor(evt) {
+    const t = world.settings.touch;
+    if (evt.pointerType !== 'pen' || !t.pressureSize) return undefined;
+    // A pen lifts with pressure 0, so use the last pressure while touching.
+    const pressure = evt.pressure > 0 ? evt.pressure : press?.pressure;
+    if (!(pressure > 0)) return undefined;
+    return +(t.pressureMin + (t.pressureMax - t.pressureMin) * pressure).toFixed(3);
+  }
+
+  function addAt(x, y, evt) {
+    const sz = sizeFactor(evt);
+    scene.do(sz === undefined || sz === 1 ? { t: 'add', x, y } : { t: 'add', x, y, sz });
+  }
+
+  function capture(id) {
+    try {
+      canvas.setPointerCapture(id);
+    } catch {
+      /* the pointer is already gone */
+    }
+  }
 
   function screenPos(evt) {
     const rect = canvas.getBoundingClientRect();
@@ -23,23 +48,26 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
   canvas.addEventListener('pointerdown', (evt) => {
     if (state.busy) return;
     const sp = screenPos(evt);
+    if (evt.pointerType === 'pen') penSeen = true;
+    // With a pen in use, a single finger pans instead of drawing.
+    const fingerNavigates = evt.pointerType === 'touch' && penSeen && world.settings.touch.fingersNavigate;
     if (evt.pointerType === 'touch') {
       touches.set(evt.pointerId, sp);
       if (touches.size === 2) {
         // Second finger: cancel the press and start pinching.
         if (press) cancelPress();
         startPinch();
-        canvas.setPointerCapture(evt.pointerId);
+        capture(evt.pointerId);
         return;
       }
     }
     // Middle or right button, or the Pan tool: pan.
-    const panning = evt.button === 1 || evt.button === 2 || state.tool === 'pan';
+    const panning = evt.button === 1 || evt.button === 2 || state.tool === 'pan' || fingerNavigates;
     if ((evt.button !== 0 && !panning) || press || pinch) return;
     const { x, y } = renderer.toWorld(sp.x, sp.y);
     const tool = panning ? 'pan' : state.tool;
     const hit = tool === 'move' || tool === 'aim' ? world.particleAt(x, y, 8 / renderer.view.s) : null;
-    press = { id: evt.pointerId, sx: sp.x, sy: sp.y, x, y, particle: hit, mode: tool, dragging: false, dx: 0, dy: 0 };
+    press = { id: evt.pointerId, sx: sp.x, sy: sp.y, x, y, particle: hit, mode: tool, dragging: false, dx: 0, dy: 0, pressure: evt.pressure };
     if (tool === 'pan') {
       press.view = renderer.getView();
     } else if (tool === 'emit') {
@@ -47,8 +75,25 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
     } else if (tool === 'place' && world.settings.spray) {
       // Spray: one particle now, then one every sprayGap px of drag.
       scene.markUndo();
-      scene.do({ t: 'add', x, y });
+      addAt(x, y, evt);
       press.sprayed = { x, y };
+    } else if (tool === 'place' && evt.pointerType === 'touch') {
+      // Touch: press and hold on a particle to pick it up and move it.
+      const under = world.particleAt(x, y, 14 / renderer.view.s);
+      if (under) {
+        press.longTimer = setTimeout(() => {
+          if (!press || press.dragging || press.particle) return;
+          press.mode = 'move';
+          press.particle = under;
+          press.dx = under.x - press.x;
+          press.dy = under.y - press.y;
+          state.selected = under;
+          scene.markUndo();
+          scene.do({ t: 'hold', id: under.id, on: true });
+          navigator.vibrate?.(12);
+          onChange();
+        }, LONG_PRESS_MS);
+      }
     }
     if (hit) {
       state.selected = hit;
@@ -60,7 +105,7 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
       }
       onChange();
     }
-    canvas.setPointerCapture(evt.pointerId);
+    capture(evt.pointerId);
   });
 
   canvas.addEventListener('pointermove', (evt) => {
@@ -71,7 +116,11 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
       return;
     }
     if (!press || evt.pointerId !== press.id) return;
-    if (!press.dragging && Math.hypot(sp.x - press.sx, sp.y - press.sy) > DRAG_THRESHOLD) press.dragging = true;
+    if (evt.pressure > 0) press.pressure = evt.pressure;
+    if (!press.dragging && Math.hypot(sp.x - press.sx, sp.y - press.sy) > DRAG_THRESHOLD) {
+      press.dragging = true;
+      clearTimeout(press.longTimer);
+    }
     if (press.mode === 'pan') {
       if (press.dragging) {
         const v = press.view;
@@ -81,14 +130,21 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
     }
     const { x, y } = renderer.toWorld(sp.x, sp.y);
     if (press.sprayed) {
+      // Use every intermediate point the browser recorded, for smooth
+      // trails from a fast pen or finger.
       const gap = Math.max(world.settings.sprayGap, 2) / renderer.view.s;
-      let d = Math.hypot(x - press.sprayed.x, y - press.sprayed.y);
-      while (d >= gap) {
-        const t = gap / d;
-        press.sprayed.x += (x - press.sprayed.x) * t;
-        press.sprayed.y += (y - press.sprayed.y) * t;
-        scene.do({ t: 'add', x: press.sprayed.x, y: press.sprayed.y });
-        d -= gap;
+      const points = evt.getCoalescedEvents?.() || [];
+      for (const pe of points.length ? points : [evt]) {
+        const ps = screenPos(pe);
+        const w = renderer.toWorld(ps.x, ps.y);
+        let d = Math.hypot(w.x - press.sprayed.x, w.y - press.sprayed.y);
+        while (d >= gap) {
+          const t = gap / d;
+          press.sprayed.x += (w.x - press.sprayed.x) * t;
+          press.sprayed.y += (w.y - press.sprayed.y) * t;
+          addAt(press.sprayed.x, press.sprayed.y, pe);
+          d -= gap;
+        }
       }
       return;
     }
@@ -111,6 +167,7 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
       return;
     }
     if (!press || evt.pointerId !== press.id) return;
+    clearTimeout(press.longTimer);
     const sp = screenPos(evt);
     const { x, y } = renderer.toWorld(sp.x, sp.y);
     const p = press.particle;
@@ -137,7 +194,7 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
     } else if (press.mode === 'place') {
       if (!cancelled && !press.sprayed) {
         scene.markUndo();
-        scene.do({ t: 'add', x, y });
+        addAt(x, y, evt);
       }
     } else if (p) {
       if (p.held) scene.do({ t: 'hold', id: p.id, on: false });
@@ -154,6 +211,7 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
   }
 
   function cancelPress() {
+    clearTimeout(press.longTimer);
     const p = press.particle;
     if (p && p.held) scene.do({ t: 'hold', id: p.id, on: false });
     state.aim = null;
@@ -163,6 +221,8 @@ export function attachPointerInput(canvas, { world, state, scene, renderer, onCh
   canvas.addEventListener('pointerup', (evt) => finish(evt, false));
   canvas.addEventListener('pointercancel', (evt) => finish(evt, true));
   canvas.addEventListener('contextmenu', (evt) => evt.preventDefault());
+  // Safari's own pinch-zoom of the page would fight ours.
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (evt) => evt.preventDefault());
 
   // ---- Zoom ----
 

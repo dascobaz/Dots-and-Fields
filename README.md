@@ -54,7 +54,8 @@ panel's title bar and × button stay in view while you scroll.
 | P | Show / hide the control panel |
 | H | Show / hide the hint |
 
-The panel's sections:
+The panel's sections, most used first (New particles, Attraction lines,
+Random motion, Scene, then the deeper physics):
 
 - **Scene**: templates (Classic bloom, binary pair, carbon-like shells,
   lattice, spinning disk, colliding clusters; optionally start paused),
@@ -83,6 +84,14 @@ The panel's sections:
 - **Random motion**: Classic jitter (original), Brownian, Wandering, Flow
   field or Lévy flight, with an amount slider.
 - **Attraction lines**: show/hide, painted in or on top only, opacity, colour.
+- **Touch and pen**: Apple Pencil or stylus pressure sets the nucleus size
+  (with a range), and once a pen is used, fingers pan and zoom instead of
+  drawing, so a resting palm doesn't place particles. With a finger, press
+  and hold a particle to pick it up and move it.
+- **Attraction lines → Drawing**: exact strokes every line on its own, like
+  the original; by default, once a step has more than 400 lines they are
+  drawn together, which is much faster with hundreds of particles (tiny
+  differences where lines cross; replays still match).
 - **Selected particle**: edit mass, nucleus size, remaining life, velocity,
   charge and spin.
 
@@ -101,6 +110,14 @@ the high-resolution export use. One shortcut: during long pauses, replay
 skips repaints after the first 300 frames, since the colours have long
 saturated by then.
 
+## Install as an app
+
+Served over https (GitHub Pages, Netlify and the like), Dots & Fields can
+be installed: on iPad or iPhone, Share → Add to Home Screen; in Chrome or
+Edge, the Install button in the panel or the address bar. It then opens
+full screen and works offline (`sw.js` keeps a copy and always prefers the
+network when online). Icons are drawn by `node tools/make-icons.mjs`.
+
 ## Layout
 
 ```
@@ -109,6 +126,9 @@ css/style.css
 js/main.js            boot, fixed-time-step loop, keyboard
 js/input.js           pointer input: place, move, aim
 js/ui/panel.js        the control panel
+js/app.js             install as an app: service worker, install prompt
+sw.js                 offline copy of the app
+manifest.webmanifest  app name, icons, full screen
 js/config.js          default settings (the original's values)
 js/rng.js             seeded random numbers
 js/colors.js          colour palettes, including the original "nice random colours"

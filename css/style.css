@@ -628,3 +628,42 @@ a.button {
     min-width: 30px;
   }
 }
+
+/* ---- Notches and rounded corners (installed app, full screen) ---- */
+
+.quickbar {
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+}
+.panel-toggle {
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+}
+#panel {
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  max-height: calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+.overlay-text {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: max(16px, env(safe-area-inset-left));
+}
+@media (max-width: 700px) {
+  #panel {
+    top: calc(max(12px, env(safe-area-inset-top)) + 52px);
+    left: max(12px, env(safe-area-inset-left));
+    max-height: calc(100vh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+
+/* No double-tap zoom or long-press callouts on controls. */
+button,
+select,
+input,
+label,
+summary {
+  touch-action: manipulation;
+}
+body {
+  -webkit-touch-callout: none;
+}

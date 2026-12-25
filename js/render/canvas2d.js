@@ -31,6 +31,7 @@ export class Canvas2DRenderer {
     // screen pixels; when the view changes, what is already painted is
     // scaled and shifted to match, and new paint is drawn at the new scale.
     this.view = { s: 1, x: 0, y: 0 };
+    this.lastLineCount = 0;
   }
 
   getView() {
@@ -84,10 +85,11 @@ export class Canvas2DRenderer {
   }
 
   copyCanvases() {
-    return { visible: copyCanvas(this.canvas), paint: copyCanvas(this.paint) };
+    return { visible: copyCanvas(this.canvas), paint: copyCanvas(this.paint), lastLineCount: this.lastLineCount };
   }
 
-  restoreCanvases({ visible, paint }, width, height) {
+  restoreCanvases({ visible, paint, lastLineCount = 0 }, width, height) {
+    this.lastLineCount = lastLineCount;
     if (width !== this.width || height !== this.height) {
       this.width = 0; // resize without carrying the current picture over
       this.resize(width, height);
@@ -147,6 +149,7 @@ export class Canvas2DRenderer {
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     this.ctx.restore();
     this.overlayLines.length = 0;
+    this.lastLineCount = 0;
   }
 
   // ---- Painter interface used by the simulation ----
@@ -155,6 +158,22 @@ export class Canvas2DRenderer {
     this.overlayLines.length = 0;
     const s = this.settings;
     this.pctx.strokeStyle = s.lineOpacity >= 1 ? s.lineColor : withAlpha(s.lineColor, s.lineOpacity);
+    // Stroking every line on its own is exact but slow when there are
+    // thousands. In 'auto', a step that follows a busy step (more than
+    // LINE_BATCH_THRESHOLD lines) strokes runs of lines together: much faster,
+    // with tiny differences where lines cross. The choice depends only on the
+    // previous step, so replays still match.
+    const mode = s.lineDrawing;
+    this.batchLines = mode === 'fast' || (mode === 'auto' && this.lastLineCount > LINE_BATCH_THRESHOLD);
+    this.lineCount = 0;
+    this.linesPending = false;
+  }
+
+  flushLines() {
+    if (this.linesPending) {
+      this.pctx.stroke();
+      this.linesPending = false;
+    }
   }
 
   field(x, y, r, color) {
@@ -173,6 +192,16 @@ export class Canvas2DRenderer {
       return;
     }
     const c = this.pctx;
+    this.lineCount++;
+    if (this.batchLines) {
+      if (!this.linesPending) {
+        c.beginPath();
+        this.linesPending = true;
+      }
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
+      return;
+    }
     c.beginPath();
     c.moveTo(x1, y1);
     c.lineTo(x2, y2);
@@ -180,6 +209,7 @@ export class Canvas2DRenderer {
   }
 
   disk(x, y, r, color) {
+    if (this.linesPending) this.flushLines();
     const c = this.pctx;
     c.fillStyle = color;
     c.beginPath();
@@ -190,6 +220,8 @@ export class Canvas2DRenderer {
 
   // Stamp the paint layer onto the visible canvas (once per tick).
   present() {
+    this.flushLines();
+    this.lastLineCount = this.lineCount || 0;
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.drawImage(this.paint, 0, 0);
@@ -318,6 +350,9 @@ export class Canvas2DRenderer {
 
 // Pixels of arrow per px-per-tick of velocity (shared with input.js).
 export const AIM_SCALE = 40;
+
+// Lines per step above which 'auto' line drawing batches strokes.
+export const LINE_BATCH_THRESHOLD = 400;
 
 function arrow(c, x0, y0, x1, y1, color) {
   const dx = x1 - x0;
