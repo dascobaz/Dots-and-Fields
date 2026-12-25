@@ -89,18 +89,22 @@ export class Panel {
     this.sync();
   }
 
+  // A folding section: a card with a header bar. Returns the card's body,
+  // which the caller fills.
   section(id, title, note) {
     const d = h('details', { class: 'section' });
     d.open = this.openSections.has(id);
-    d.appendChild(h('summary', {}, title));
+    d.appendChild(h('summary', {}, h('span', {}, title)));
+    const body = h('div', { class: 'section-body' });
+    d.appendChild(body);
     d.addEventListener('toggle', () => {
       if (d.open) this.openSections.add(id);
       else this.openSections.delete(id);
       saveOpen(this.openSections);
     });
-    if (note) d.appendChild(h('p', { class: 'note' }, note));
+    if (note) body.appendChild(h('p', { class: 'note intro' }, note));
     this.root.appendChild(d);
-    return d;
+    return body;
   }
 
   build() {
@@ -108,12 +112,32 @@ export class Panel {
     const s = () => this.settings; // settings objects can be replaced by Reset
     el.innerHTML = '';
 
-    this.toggleBtn = h('button', { class: 'panel-toggle', title: 'Show or hide controls (P)' }, 'Controls');
+    this.toggleBtn = h('button', { class: 'panel-toggle', title: 'Show or hide controls (P)', 'aria-label': 'Controls' },
+      h('span', { class: 'icon-only' }, '☰'), h('span', { class: 'label' }, 'Controls'));
     this.toggleBtn.addEventListener('click', () => this.actions.togglePanel());
     document.body.appendChild(this.toggleBtn);
 
+    // Quick controls, always on screen: play/pause, time speed, undo.
+    this.quick = h('div', { class: 'quickbar', role: 'toolbar', 'aria-label': 'Quick controls' });
+    this.quickPlay = h('button', { class: 'quick-play', title: 'Pause or resume time (Space)' });
+    this.quickPlayIcon = h('span');
+    this.quickPlayLabel = h('span', { class: 'label' });
+    this.quickPlay.append(this.quickPlayIcon, this.quickPlayLabel);
+    this.quickPlay.addEventListener('click', () => this.actions.togglePause());
+    const slower = h('button', { title: 'Slower ([)', 'aria-label': 'Slower' }, '«');
+    slower.addEventListener('click', () => this.actions.stepTimeScale(-1));
+    this.quickSpeed = h('span', { class: 'quick-speed', title: 'Time speed' });
+    const faster = h('button', { title: 'Faster (])', 'aria-label': 'Faster' }, '»');
+    faster.addEventListener('click', () => this.actions.stepTimeScale(1));
+    this.quickUndo = h('button', { title: 'Undo your last action (U)', 'aria-label': 'Undo' }, '↶');
+    this.quickUndo.addEventListener('click', () => this.actions.undo());
+    const quickClear = h('button', { class: 'quick-clear', title: 'Clear everything and start fresh (C). Undo brings it back.' }, 'Clear');
+    quickClear.addEventListener('click', () => this.actions.clear());
+    this.quick.append(this.quickPlay, slower, this.quickSpeed, faster, this.quickUndo, quickClear);
+    document.body.appendChild(this.quick);
+
     const header = h('div', { class: 'panel-header' }, h('strong', {}, 'Dots & Fields'));
-    const close = h('button', { class: 'icon', title: 'Hide controls (P)', 'aria-label': 'Hide controls' }, '×');
+    const close = h('button', { class: 'icon close-panel', title: 'Hide controls (P)', 'aria-label': 'Hide controls' }, '×');
     close.addEventListener('click', () => this.actions.togglePanel());
     header.appendChild(close);
     el.appendChild(header);
@@ -408,9 +432,14 @@ export class Panel {
     this.toggleBtn.classList.toggle('hidden-btn', st.panelOpen);
 
     this.undoBtn.disabled = !this.actions.canUndo();
+    this.quickUndo.disabled = this.undoBtn.disabled;
     if (this.renderer) this.zoomLabel.textContent = `${Math.round(this.renderer.view.s * 100)}%`;
     this.playBtn.textContent = st.paused ? '▶ Resume time' : '❚❚ Pause time';
     this.playBtn.classList.toggle('is-paused', st.paused);
+    this.quickPlayIcon.textContent = st.paused ? '▶' : '❚❚';
+    this.quickPlayLabel.textContent = st.paused ? 'Play' : 'Pause';
+    this.quickPlay.classList.toggle('is-paused', st.paused);
+    this.quickSpeed.textContent = `${s.timeScale}×`;
     this.inputs.timeScale.set(Math.max(0, TIME_SCALES.indexOf(s.timeScale)));
     for (const [key, b] of Object.entries(this.toolButtons)) {
       b.classList.toggle('active', st.tool === key);
@@ -478,6 +507,7 @@ export class Panel {
   // overwriting a field the user is typing in.
   syncSelection(force = false) {
     this.undoBtn.disabled = !this.actions.canUndo();
+    this.quickUndo.disabled = this.undoBtn.disabled;
     if (this.renderer) this.zoomLabel.textContent = `${Math.round(this.renderer.view.s * 100)}%`;
     const p = this.state.selected;
     this.selSection.hidden = !p;

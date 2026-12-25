@@ -30,6 +30,10 @@ GitHub Pages can host it as is (Settings → Pages → deploy from this branch).
 Press **P** (or the Controls button) for the panel. Everything in it also has
 a keyboard shortcut.
 
+The quick controls in the top-left corner are always on screen: play/pause,
+slower and faster time, undo, and Clear (which Undo can bring back). The
+panel's title bar and × button stay in view while you scroll.
+
 | Key | Action |
 | --- | --- |
 | Click | Place a particle (Place tool) |
