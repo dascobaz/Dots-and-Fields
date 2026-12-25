@@ -112,13 +112,17 @@ export class Panel {
     const s = () => this.settings; // settings objects can be replaced by Reset
     el.innerHTML = '';
 
-    this.toggleBtn = h('button', { class: 'panel-toggle', title: 'Show or hide controls (P)' }, 'Controls');
+    this.toggleBtn = h('button', { class: 'panel-toggle', title: 'Show or hide controls (P)', 'aria-label': 'Controls' },
+      h('span', { class: 'icon-only' }, '☰'), h('span', { class: 'label' }, 'Controls'));
     this.toggleBtn.addEventListener('click', () => this.actions.togglePanel());
     document.body.appendChild(this.toggleBtn);
 
     // Quick controls, always on screen: play/pause, time speed, undo.
     this.quick = h('div', { class: 'quickbar', role: 'toolbar', 'aria-label': 'Quick controls' });
     this.quickPlay = h('button', { class: 'quick-play', title: 'Pause or resume time (Space)' });
+    this.quickPlayIcon = h('span');
+    this.quickPlayLabel = h('span', { class: 'label' });
+    this.quickPlay.append(this.quickPlayIcon, this.quickPlayLabel);
     this.quickPlay.addEventListener('click', () => this.actions.togglePause());
     const slower = h('button', { title: 'Slower ([)', 'aria-label': 'Slower' }, '«');
     slower.addEventListener('click', () => this.actions.stepTimeScale(-1));
@@ -127,11 +131,13 @@ export class Panel {
     faster.addEventListener('click', () => this.actions.stepTimeScale(1));
     this.quickUndo = h('button', { title: 'Undo your last action (U)', 'aria-label': 'Undo' }, '↶');
     this.quickUndo.addEventListener('click', () => this.actions.undo());
-    this.quick.append(this.quickPlay, slower, this.quickSpeed, faster, this.quickUndo);
+    const quickClear = h('button', { class: 'quick-clear', title: 'Clear everything and start fresh (C). Undo brings it back.' }, 'Clear');
+    quickClear.addEventListener('click', () => this.actions.clear());
+    this.quick.append(this.quickPlay, slower, this.quickSpeed, faster, this.quickUndo, quickClear);
     document.body.appendChild(this.quick);
 
     const header = h('div', { class: 'panel-header' }, h('strong', {}, 'Dots & Fields'));
-    const close = h('button', { class: 'icon', title: 'Hide controls (P)', 'aria-label': 'Hide controls' }, '×');
+    const close = h('button', { class: 'icon close-panel', title: 'Hide controls (P)', 'aria-label': 'Hide controls' }, '×');
     close.addEventListener('click', () => this.actions.togglePanel());
     header.appendChild(close);
     el.appendChild(header);
@@ -430,7 +436,8 @@ export class Panel {
     if (this.renderer) this.zoomLabel.textContent = `${Math.round(this.renderer.view.s * 100)}%`;
     this.playBtn.textContent = st.paused ? '▶ Resume time' : '❚❚ Pause time';
     this.playBtn.classList.toggle('is-paused', st.paused);
-    this.quickPlay.textContent = st.paused ? '▶  Play' : '❚❚  Pause';
+    this.quickPlayIcon.textContent = st.paused ? '▶' : '❚❚';
+    this.quickPlayLabel.textContent = st.paused ? 'Play' : 'Pause';
     this.quickPlay.classList.toggle('is-paused', st.paused);
     this.quickSpeed.textContent = `${s.timeScale}×`;
     this.inputs.timeScale.set(Math.max(0, TIME_SCALES.indexOf(s.timeScale)));
