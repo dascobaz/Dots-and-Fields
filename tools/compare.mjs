@@ -120,7 +120,7 @@ await orig.evaluate(() => {
 const neuCtx = await browser.newContext(ctxOpts);
 await serveFromDisk(neuCtx);
 const neu = await neuCtx.newPage();
-await neu.goto(`${base}/index.html?seed=${SEED}&manual&dpr=1`);
+await neu.goto(`${base}/index.html?seed=${SEED}&manual&dpr=1&classic`);
 await neu.evaluate(() => {
   const life = window.dotsAndFields.settings.brush.life;
   life.value = 600;

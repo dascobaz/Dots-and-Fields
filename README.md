@@ -27,6 +27,10 @@ GitHub Pages can host it as is (Settings → Pages → deploy from this branch).
 
 ## Controls
 
+The app starts with Spray and Random everything switched on. **Original
+settings** at the bottom of the panel (or `?classic` in the URL) switches to
+the exact original settings, which paint pixel for pixel like the 2016 file.
+
 Press **P** (or the Controls button) for the panel. Everything in it also has
 a keyboard shortcut.
 

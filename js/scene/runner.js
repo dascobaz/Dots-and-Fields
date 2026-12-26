@@ -2,7 +2,7 @@
 // long scenes rebuild without freezing the page.
 
 import { mulberry32 } from '../rng.js';
-import { freshSettings } from '../config.js';
+import { classicSettings } from '../config.js';
 import { simulateFrame, applyEvent, assignSettings, flatten, setPath } from './events.js';
 
 // While time is paused, repainting only deepens colours that are already
@@ -79,7 +79,7 @@ export class Runner {
 // Settings saved by an older version may lack newer keys: start from the
 // defaults and lay the saved values over them.
 export function withDefaults(saved) {
-  const s = freshSettings();
+  const s = classicSettings();
   for (const [path, v] of Object.entries(flatten(saved))) setPath(s, path, v);
   return s;
 }

@@ -4,7 +4,7 @@
 import { World } from '../sim/world.js';
 import { Canvas2DRenderer } from '../render/canvas2d.js';
 import { mulberry32 } from '../rng.js';
-import { freshSettings } from '../config.js';
+import { classicSettings } from '../config.js';
 import { Runner } from './runner.js';
 
 // Largest canvas side most browsers allow.
@@ -15,7 +15,7 @@ const MAX_SIDE = 8192;
 export function renderHighRes(log, frame, scale, basePixelRatio, onProgress) {
   const longest = Math.max(...sizesOf(log));
   const ratio = Math.min(basePixelRatio * scale, MAX_SIDE / longest);
-  const settings = freshSettings();
+  const settings = classicSettings();
   const world = new World({ width: log.width, height: log.height, settings, random: mulberry32(log.seed) });
   const canvas = document.createElement('canvas');
   const overlay = document.createElement('canvas');

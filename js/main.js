@@ -1,6 +1,6 @@
 // Dots & Fields: boot, main loop and keyboard.
 
-import { freshSettings, isRandomAll, setRandomAll } from './config.js';
+import { freshSettings, classicSettings, isRandomAll, setRandomAll } from './config.js';
 import { mulberry32, randomSeed } from './rng.js';
 import { World } from './sim/world.js';
 import { Canvas2DRenderer } from './render/canvas2d.js';
@@ -18,7 +18,8 @@ const manual = params.has('manual');
 // ?dpr=1 forces a pixel ratio (also for the comparison test).
 const pixelRatio = params.has('dpr') ? Number(params.get('dpr')) : window.devicePixelRatio || 1;
 
-const settings = freshSettings();
+// ?classic starts with the exact original settings (used by tools/compare.mjs).
+const settings = params.has('classic') ? classicSettings() : freshSettings();
 const canvas = document.getElementById('canvas');
 const overlay = document.getElementById('overlay');
 const hint = document.getElementById('hint');
@@ -305,6 +306,11 @@ const actions = {
   },
   toggleRandomAll() {
     setRandomAll(settings, !isRandomAll(settings));
+    changed();
+  },
+  originalSettings() {
+    const fresh = classicSettings();
+    for (const k of Object.keys(fresh)) settings[k] = fresh[k];
     changed();
   },
   resetSettings() {
