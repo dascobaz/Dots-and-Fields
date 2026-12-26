@@ -1,5 +1,6 @@
 // Default settings. The Classic values are the ones from the original
-// dotsandfields.html; with these defaults the picture is pixel-identical to it.
+// dotsandfields.html; with these the picture is pixel-identical to it. The app
+// starts from them with Spray and Random everything on (see freshSettings).
 
 export const classicDefaults = {
   // ---- New particles ("the brush")
@@ -124,8 +125,19 @@ export const classicDefaults = {
   backgroundColor: '#000000',
 };
 
-export function freshSettings() {
+// The original's settings, exactly (pixel-identical picture).
+export function classicSettings() {
   return structuredClone(classicDefaults);
+}
+
+// What the app starts with: the original, plus Spray and Random everything
+// switched on. "Original settings" in the panel (or ?classic in the URL)
+// gives the exact original instead.
+export function freshSettings() {
+  const s = classicSettings();
+  s.spray = true;
+  setRandomAll(s, true);
+  return s;
 }
 
 // "Random mode" as the original's arrow keys toggled it: random size, mass and

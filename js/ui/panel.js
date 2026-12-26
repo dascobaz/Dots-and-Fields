@@ -425,9 +425,11 @@ export class Panel {
     save.addEventListener('click', () => this.actions.save());
     const clear = h('button', { title: 'Remove everything (C)' }, 'Clear');
     clear.addEventListener('click', () => this.actions.clear());
-    const reset = h('button', { title: 'Put every control back to the original settings' }, 'Reset controls');
+    const reset = h('button', { title: 'Put every control back to how the app starts (Spray and Random everything on)' }, 'Reset controls');
     reset.addEventListener('click', () => this.actions.resetSettings());
-    actionButtons.append(save, clear, reset);
+    const original = h('button', { title: 'Your original 2016 settings exactly: fixed size, mass and life, no spray, no random motion' }, 'Original settings');
+    original.addEventListener('click', () => this.actions.originalSettings());
+    actionButtons.append(save, clear, reset, original);
     el.appendChild(actionButtons);
 
     // ---- Install as an app
