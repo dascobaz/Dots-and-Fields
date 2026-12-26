@@ -7,6 +7,7 @@ import { Canvas2DRenderer } from './render/canvas2d.js';
 import { attachPointerInput } from './input.js';
 import { Scene, encodeScene, decodeScene } from './scene/scene.js';
 import { renderHighRes, startVideo } from './scene/export.js';
+import { setupApp } from './app.js';
 import { Panel } from './ui/panel.js';
 
 const params = new URLSearchParams(location.search);
@@ -118,7 +119,16 @@ function frame(now) {
   if (job) {
     advanceJob(n);
   } else {
-    for (let i = 0; i < n; i++) tick();
+    // Keep the page responsive with very busy scenes: stop after ~40 ms of
+    // work, and let time run slower rather than freezing the screen.
+    const start = performance.now();
+    for (let i = 0; i < n; i++) {
+      tick();
+      if (performance.now() - start > 40) {
+        carry = 0;
+        break;
+      }
+    }
   }
   updateBusy();
 
@@ -272,6 +282,12 @@ const actions = {
     ]);
   },
 
+  // ---- App
+  appState: () => ({ canPrompt: app.canPrompt(), iosHint: app.iosHint() }),
+  installApp() {
+    app.install();
+  },
+
   // ---- View
   resetView() {
     if (!state.busy) scene.do({ t: 'view', s: 1, x: 0, y: 0 });
@@ -298,6 +314,7 @@ const actions = {
   },
 };
 
+const app = manual ? { canPrompt: () => false, iosHint: () => false, install() {} } : setupApp({ onInstallable: () => changed() });
 const panel = new Panel(document.getElementById('panel'), { settings, state, world, actions, renderer });
 
 function changed() {
